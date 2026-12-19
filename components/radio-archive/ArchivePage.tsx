@@ -113,6 +113,8 @@ export default function ArchivePage() {
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [manifest, setManifest] = useState<Manifest | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [query, setQuery] = useState("");
   const [band, setBand] = useState("ALL");
   const [mode, setMode] = useState("ALL");
@@ -130,23 +132,47 @@ export default function ArchivePage() {
   const audioRef = useRef<HTMLAudioElement>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const gainMatrixRef = useRef<GainNode[][] | null>(null);
-  const wasPlayingRef = useRef(false);
+  const pendingCueRef = useRef<{ audio: HTMLAudioElement; listener: () => void; shouldPlay: boolean } | null>(null);
+
+  const clearPendingCue = useCallback(() => {
+    const pending = pendingCueRef.current;
+    if (pending) {
+      pending.audio.removeEventListener("loadedmetadata", pending.listener);
+      pendingCueRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => clearPendingCue, [clearPendingCue]);
 
   useEffect(() => {
+    const controller = new AbortController();
+    const fetchData = async (url: string) => {
+      const response = await fetch(url, { signal: controller.signal });
+      if (!response.ok) throw new Error(`Failed to load ${url}: ${response.status}`);
+      return response.json();
+    };
     Promise.all([
-      fetch("/data/contacts.json").then((response) => response.json()),
-      fetch("/data/manifest.json").then((response) => response.json()),
+      fetchData("/data/contacts.json"),
+      fetchData("/data/manifest.json"),
     ]).then(([contactData, manifestData]) => {
+      if (controller.signal.aborted) return;
+      const firstContact = contactData.contacts.find((contact: Contact) => {
+        const timestamp = Date.parse(contact.timestamp);
+        return timestamp >= Date.parse(manifestData.audioStart) && timestamp < Date.parse(manifestData.audioEnd);
+      }) ?? contactData.contacts[0];
       setContacts(contactData.contacts);
       setSummary(contactData.summary);
       setManifest(manifestData);
       setSwapped(manifestData.channelMap?.["0"] === "right");
-      setSelected(contactData.contacts.find((contact: Contact) => {
-        const timestamp = Date.parse(contact.timestamp);
-        return timestamp >= Date.parse(manifestData.audioStart) && timestamp < Date.parse(manifestData.audioEnd);
-      }) ?? contactData.contacts[0]);
+      setSelected(firstContact ?? null);
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        controller.abort();
+        setLoadError(true);
+      }
     });
-  }, []);
+    return () => controller.abort();
+  }, [loadAttempt]);
 
   const bands = useMemo(() => summary ? Object.keys(summary.byBand).sort((a, b) => parseFloat(b) - parseFloat(a)) : [], [summary]);
 
@@ -225,13 +251,26 @@ export default function ArchivePage() {
     if (audioContextRef.current.state === "suspended") await audioContextRef.current.resume();
   }, [updateGainMatrix]);
 
+  const startPlayback = useCallback((audio: HTMLAudioElement) => {
+    void audio.play().catch((error) => {
+      if (!(error instanceof DOMException && error.name === "AbortError")) {
+        setNotice("Unable to start playback. Try again.");
+      }
+    });
+  }, []);
+
   const loadAbsolute = useCallback((target: number, shouldPlay = false) => {
     if (!manifest || !audioRef.current) return false;
+    const audio = audioRef.current;
+    const pending = pendingCueRef.current;
+    const resumePlayback = shouldPlay || pending?.shouldPlay || !audio.paused;
+    clearPendingCue();
     const chunk = manifest.chunks.find((item) => {
       const start = Date.parse(item.start);
       return target >= start && target < start + item.duration * 1000;
     });
     if (!chunk) {
+      if (pending) audio.pause();
       setNotice(target < Date.parse(manifest.audioStart)
         ? `No recording — audio starts at ${formatTime(manifest.audioStart)} UTC`
         : `No recording — audio ends at ${formatTime(manifest.audioEnd)} UTC`);
@@ -239,60 +278,57 @@ export default function ArchivePage() {
       return false;
     }
 
-    const audio = audioRef.current;
     const offset = Math.max(0, (target - Date.parse(chunk.start)) / 1000);
-    wasPlayingRef.current = shouldPlay || !audio.paused;
-    const cue = () => {
+    const cue = (play: boolean) => {
       audio.currentTime = offset;
       setSegmentOffset(offset);
-      audio.playbackRate = speed;
       setCurrentAbsolute(target);
       setNotice(`Recording ${chunk.id} · ${formatDuration(offset)} into segment · log time is minute-precision`);
-      if (wasPlayingRef.current) {
-        ensureAudioGraph().then(() => audio.play()).catch(() => setIsPlaying(false));
-      }
+      if (play && audio.paused) startPlayback(audio);
     };
 
-    if (activeChunk?.id !== chunk.id || !audio.src) {
+    if (audio.getAttribute("src") !== chunk.file || audio.error) {
       setActiveChunk(chunk);
+      setIsPlaying(false);
       audio.src = chunk.file;
       audio.load();
-      audio.addEventListener("loadedmetadata", cue, { once: true });
+      audio.playbackRate = speed;
+    }
+    if (audio.readyState < audio.HAVE_METADATA) {
+      const listener = () => {
+        if (audio.readyState < audio.HAVE_METADATA || pendingCueRef.current?.listener !== listener) return;
+        const play = pendingCueRef.current.shouldPlay;
+        clearPendingCue();
+        cue(play);
+      };
+      pendingCueRef.current = { audio, listener, shouldPlay: resumePlayback };
+      audio.addEventListener("loadedmetadata", listener);
     } else {
-      cue();
+      cue(resumePlayback);
     }
     return true;
-  }, [activeChunk, ensureAudioGraph, manifest, speed]);
+  }, [clearPendingCue, manifest, speed, startPlayback]);
 
   const cueContact = useCallback((contact: Contact) => {
     setSelected(contact);
     loadAbsolute(Date.parse(contact.cueTimestamp ?? contact.timestamp), !audioRef.current?.paused);
   }, [loadAbsolute]);
 
-  const togglePlay = async () => {
+  const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio || !manifest) return;
-    if (!activeChunk) {
-      const contact = selected ?? contacts.find((item) => Date.parse(item.timestamp) >= Date.parse(manifest.audioStart));
-      if (contact) {
-        loadAbsolute(Date.parse(contact.cueTimestamp ?? contact.timestamp), true);
-        setIsPlaying(true);
-      }
+    const pending = pendingCueRef.current;
+    if (pending?.shouldPlay || !audio.paused) {
+      if (pending) pending.shouldPlay = false;
+      audio.pause();
       return;
     }
-    if (audio.paused) {
-      try {
-        await ensureAudioGraph();
-        await audio.play();
-      } catch (error) {
-        setIsPlaying(!audio.paused);
-        if (!(error instanceof DOMException && error.name === "AbortError")) {
-          setNotice("Unable to start playback. Try again.");
-        }
-      }
-    } else {
-      audio.pause();
+    if (!activeChunk) {
+      const contact = selected ?? contacts.find((item) => Date.parse(item.timestamp) >= Date.parse(manifest.audioStart));
+      if (!contact || !loadAbsolute(Date.parse(contact.cueTimestamp ?? contact.timestamp), true)) return;
     }
+    void ensureAudioGraph().catch(() => setNotice("Unable to initialize stereo playback. Try again."));
+    startPlayback(audio);
   };
 
   const stepAudio = (seconds: number) => {
@@ -301,9 +337,8 @@ export default function ArchivePage() {
   };
 
   const moveContact = (direction: number) => {
-    if (!selected) return;
-    const index = contacts.findIndex((contact) => contact.id === selected.id);
-    const next = contacts[index + direction];
+    const index = filtered.findIndex((contact) => contact.id === selected?.id);
+    const next = filtered[index < 0 ? (direction > 0 ? 0 : filtered.length - 1) : index + direction];
     if (next) cueContact(next);
   };
 
@@ -361,7 +396,15 @@ export default function ArchivePage() {
   const trailingGapPercent = manifest ? Math.max(0, ((contestEndMs - Date.parse(manifest.audioEnd)) / contestDurationMs) * 100) : 0;
 
   if (!summary || !manifest) {
-    return <main className="loading"><div className="loading-mark">MB4X</div><p>Indexing 4,606 contacts…</p></main>;
+    return (
+      <main className="loading">
+        <div className="loading-mark">MB4X</div>
+        {loadError ? <>
+          <p role="alert">Unable to load the archive data.</p>
+          <button onClick={() => { setLoadError(false); setLoadAttempt((attempt) => attempt + 1); }}>Retry</button>
+        </> : <p>Indexing 4,606 contacts…</p>}
+      </main>
+    );
   }
 
   return (
@@ -375,6 +418,11 @@ export default function ArchivePage() {
         onPlay={() => setIsPlaying(true)}
         onPause={() => setIsPlaying(false)}
         onEnded={onEnded}
+        onError={() => {
+          clearPendingCue();
+          setIsPlaying(false);
+          setNotice("Unable to load this recording.");
+        }}
       />
 
       <header className="topbar">
@@ -478,7 +526,7 @@ export default function ArchivePage() {
 
         <aside className="player-panel">
           <div className="player-sticky">
-            <div className="on-air-strip"><span className={isPlaying ? "pulse" : ""} />{isPlaying ? "ON AIR" : "CUED"}<small>{activeChunk ? `REC ${String(activeChunk.id).padStart(2, "0")}/08` : "WAITING"}</small></div>
+            <div className="on-air-strip"><span className={isPlaying ? "pulse" : ""} />{isPlaying ? "ON AIR" : "CUED"}<small>{activeChunk ? `REC ${String(activeChunk.id).padStart(2, "0")}/${String(manifest.chunks.length).padStart(2, "0")}` : "WAITING"}</small></div>
 
             <div className="selected-contact">
               <div className="selected-label">Selected contact</div>

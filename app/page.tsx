@@ -21,6 +21,16 @@ const projects = [
     href: "/projects/expeditionops/",
     linkText: "Try the demo",
   },
+  {
+    number: "03",
+    name: "WRTC 2030 Analysis",
+    type: "Qualification tracker & simulator",
+    description:
+      "Pull raw claimed scores from 3830scores.com and final results from contest sponsors, simulate performance over time across Qualification Areas, and identify youth qualifiers.",
+    note: "Live API backend · Editable youth roster",
+    href: "/projects/wrtc2030/",
+    linkText: "Open analyzer",
+  },
 ];
 
 export default function HomePage() {

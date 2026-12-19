@@ -17,7 +17,7 @@ def check(base, expected_commit):
         receipt = json.loads(response.read(65536))
         if receipt["commit"] != expected_commit:
             raise ValueError("Live release does not match the deployment commit")
-    for path in ("/", "/projects/mb4x-radio-archive/", "/projects/expeditionops/"):
+    for path in ("/", "/projects/mb4x-radio-archive/", "/projects/expeditionops/", "/projects/wrtc2030/"):
         with request(path) as response:
             if response.status != 200 or "text/html" not in response.headers.get("Content-Type", ""):
                 raise ValueError(f"Page failed: {path}")

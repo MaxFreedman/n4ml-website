@@ -1,8 +1,9 @@
 import { readFile, mkdir, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "..");
-const logPath = process.argv[2] || "/Users/maxfreedman/Downloads/mb4x.txt";
+const logPath = process.argv[2] || path.join(homedir(), "Downloads", "mb4x.txt");
 const outputDir = path.join(root, "public", "data");
 
 const bandFor = (frequency) => {

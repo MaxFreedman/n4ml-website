@@ -45,7 +45,7 @@ await writeFile(resolve(dist, "checksums.sha256"), checksums.join("\n") + "\n");
 
 const tarEnv = { ...process.env, COPYFILE_DISABLE: "1", GZIP: "-1" };
 execFileSync("tar", ["-czf", resolve(output, "n4ml-vps.tar.gz"), "-C", dist, "."], { env: tarEnv });
-execFileSync("tar", ["-czf", resolve(output, "n4ml-deploy-tools.tar.gz"), "-C", root, "deploy", "DEPLOY.md"], { env: tarEnv });
+execFileSync("tar", ["-czf", resolve(output, "n4ml-deploy-tools.tar.gz"), "-C", root, "deploy", "services/wrtc2030", "DEPLOY.md"], { env: tarEnv });
 const archives = ["n4ml-vps.tar.gz", "n4ml-deploy-tools.tar.gz"];
 const archiveChecksums = [];
 for (const name of archives) archiveChecksums.push(`${await sha256(resolve(output, name))}  ${name}`);

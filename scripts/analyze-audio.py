@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import struct
 import subprocess
 from collections import defaultdict
@@ -27,7 +28,7 @@ DATA_PATH = ROOT / "public" / "data" / "contacts.json"
 MANIFEST_PATH = ROOT / "public" / "data" / "manifest.json"
 CACHE_PATH = ROOT / ".analysis" / "audio-features-v1.npz"
 SUMMARY_PATH = ROOT / "public" / "data" / "audio-analysis.json"
-LAME = Path("/opt/homebrew/bin/lame")
+LAME = shutil.which("lame")
 WINDOW_SECONDS = 0.5
 CACHE_VERSION = 1
 
@@ -42,7 +43,7 @@ def iso(timestamp: float) -> str:
 
 def decode_file_features(audio_path: Path, start_time: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     process = subprocess.Popen(
-        [str(LAME), "--decode", "--silent", str(audio_path), "-"],
+        [LAME, "--decode", "--silent", str(audio_path), "-"],
         stdout=subprocess.PIPE,
         stderr=subprocess.DEVNULL,
     )
@@ -265,8 +266,8 @@ def place_contacts(
 
 
 def main() -> None:
-    if not LAME.exists():
-        raise SystemExit(f"lame decoder not found at {LAME}")
+    if LAME is None:
+        raise SystemExit("lame decoder not found on PATH")
     contact_data = json.loads(DATA_PATH.read_text())
     manifest = json.loads(MANIFEST_PATH.read_text())
     contacts = contact_data["contacts"]

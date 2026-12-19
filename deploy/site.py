@@ -50,7 +50,8 @@ def verify(folder):
         if digest(folder / name) != checksum:
             raise ValueError(f"Checksum failed: {name}")
     required = ["index.html", "projects/mb4x-radio-archive/index.html",
-                "projects/expeditionops/index.html", "data/contacts.json", "data/manifest.json"]
+                "projects/expeditionops/index.html", "projects/wrtc2030/index.html",
+                "data/contacts.json", "data/manifest.json"]
     required += [f"audio/recording-{number:02}.mp3" for number in range(1, 9)]
     if any(not (folder / name).is_file() or (folder / name).stat().st_size == 0 for name in required):
         raise ValueError("Release is missing a page, archive data, or recording")

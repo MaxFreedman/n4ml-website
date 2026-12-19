@@ -2,7 +2,7 @@
 set -euo pipefail
 
 project_dir="${0:A:h:h}"
-download_dir="${1:-/Users/maxfreedman/Downloads}"
+download_dir="${1:-$HOME/Downloads}"
 output_dir="$project_dir/public/audio"
 mkdir -p "$output_dir"
 
@@ -20,8 +20,13 @@ for index in {1..8}; do
     continue
   fi
 
+  if ! command -v lame >/dev/null; then
+    echo "lame encoder not found on PATH." >&2
+    exit 1
+  fi
+
   echo "[$index/8] Compressing $entry"
-  unzip -p "$archive" "$entry" | /opt/homebrew/bin/lame --silent -h --resample 22.05 -b 48 -m s - "$output"
+  unzip -p "$archive" "$entry" | lame --silent -h --resample 22.05 -b 48 -m s - "$output"
 done
 
 echo "Audio preparation complete."

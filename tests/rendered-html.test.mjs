@@ -3,9 +3,10 @@ import { readFile, stat } from "node:fs/promises";
 import test from "node:test";
 
 test("static export contains the personal home and MB4X project", async () => {
-  const [home, archive] = await Promise.all([
+  const [home, archive, wrtc] = await Promise.all([
     readFile(new URL("../dist/index.html", import.meta.url), "utf8"),
     readFile(new URL("../dist/projects/mb4x-radio-archive/index.html", import.meta.url), "utf8"),
+    readFile(new URL("../dist/projects/wrtc2030/index.html", import.meta.url), "utf8"),
   ]);
   assert.match(home, /<title>Max Freedman \/ N4ML<\/title>/i);
   assert.match(home, /src="\/assets\/[^"]+\.js"/i);
@@ -13,10 +14,12 @@ test("static export contains the personal home and MB4X project", async () => {
   assert.match(homeSource, /3Y0K Bouvet Island expedition/i);
   assert.match(homeSource, /href: "\/projects\/mb4x-radio-archive\/"/);
   assert.match(homeSource, /href: "\/projects\/expeditionops\/"/);
+  assert.match(homeSource, /href: "\/projects\/wrtc2030\/"/);
   assert.match(home, /amateur radio, contesting, DXpeditions/i);
   const html = archive;
   assert.match(html, /<title>MB4X Radio Archive<\/title>/i);
-  assert.doesNotMatch(home + archive, /maxfreedman\.github\.io/i);
+  assert.match(wrtc, /<title>WRTC 2030 Analysis/i);
+  assert.doesNotMatch(home + archive + wrtc, /maxfreedman\.github\.io/i);
 });
 
 test("contact index and audio timeline stay aligned", async () => {

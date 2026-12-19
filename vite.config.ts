@@ -26,6 +26,14 @@ export default defineConfig(({ mode }) => {
         ];
       },
     }],
+    server: {
+      proxy: {
+        "/api/wrtc2030": {
+          target: process.env.WRTC2030_API_URL || "http://127.0.0.1:8787",
+          changeOrigin: true,
+        },
+      },
+    },
     build: {
       rollupOptions: {
         input: {
@@ -33,6 +41,10 @@ export default defineConfig(({ mode }) => {
           archive: resolve(
             process.cwd(),
             "projects/mb4x-radio-archive/index.html",
+          ),
+          wrtc2030: resolve(
+            process.cwd(),
+            "projects/wrtc2030/index.html",
           ),
         },
       },

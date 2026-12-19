@@ -53,6 +53,8 @@ def main():
                 if previous_commit:
                     subprocess.run(["/usr/local/sbin/n4ml-site", "rollback"], check=True)
                     print(f"Restored previous release {previous_commit}", file=sys.stderr)
+                else:
+                    print("No previous release to roll back to. Initial release remains active.", file=sys.stderr)
                 raise ValueError("Live verification failed")
             print(f"Deployment complete: {commit}")
 

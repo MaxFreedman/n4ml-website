@@ -6,7 +6,7 @@ if [[ $# != 1 || $(id -u) != 0 ]]; then
 fi
 key_file=$1
 ssh-keygen -lf "$key_file" >/dev/null
-if [[ $(wc -l < "$key_file") != 1 ]] || ! [[ $(cat "$key_file") =~ ^ssh-ed25519[[:space:]] ]]; then
+if [[ $(awk 'END { print NR }' "$key_file") != 1 ]] || ! [[ $(cat "$key_file") =~ ^ssh-ed25519[[:space:]] ]]; then
   echo "Expected one Ed25519 public key." >&2
   exit 1
 fi

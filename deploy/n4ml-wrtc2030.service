@@ -1,0 +1,21 @@
+[Unit]
+Description=N4ML WRTC 2030 live analysis API
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=n4ml-wrtc2030
+Group=n4ml-wrtc2030
+ExecStart=/usr/bin/python3 /usr/local/lib/n4ml-wrtc2030/server.py --host 127.0.0.1 --port 8787 --db /var/lib/n4ml-wrtc2030/wrtc2030.sqlite3
+Restart=on-failure
+RestartSec=5
+MemoryMax=192M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/n4ml-wrtc2030
+
+[Install]
+WantedBy=multi-user.target
