@@ -44,7 +44,7 @@ ASIA_QAS = {"AS1", "AS2", "AS3", "AS4"}
 WAE_EU_QAS = {"EU1", "EU2", "EU3", "EU4", "EU5", "EU6", "EU7", "EU8", "EU9"}
 
 EVENTS: list[dict[str, Any]] = [
-    {"id": "2026-9adx", "name": "9A DX Contest (Mixed) 2026", "short_name": "9A DX 26", "date": "2026-12-19", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "https://www.3830scores.com/currecscores.php?arg=Rv7J0izV7nnneU", "source_sponsor_url": "https://9adx-contest.com/logs_received_2026.php"},
+    {"id": "2026-9adx", "name": "9A DX Contest (Mixed) 2026", "short_name": "9A DX 26", "date": "2026-12-19", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "https://www.3830scores.com/currecscores.php?arg=Rv7J0izV7nnneU", "source_sponsor_url": ""},
     {"id": "2027-arrl-cw", "name": "ARRL International DX CW 2027", "short_name": "ARRL CW 27", "date": "2027-02-20", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
     {"id": "2027-arrl-ssb", "name": "ARRL International DX SSB 2027", "short_name": "ARRL SSB 27", "date": "2027-03-06", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
     {"id": "2027-wpx-ssb", "name": "CQ WW WPX SSB 2027", "short_name": "WPX SSB 27", "date": "2027-03-27", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scoresph.htm"},
@@ -106,51 +106,3 @@ WRTC_2030_RULES: dict[str, Any] = {
         "Youth applicants must be under 25 on Dec 20, 2026 (born after Dec 20, 2001).",
     ],
 }
-
-
-def sample_seed_data(rules: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Generate small, clearly-labeled illustrative demo entries if the DB is empty."""
-    sample_events = ["2026-9adx", "2027-arrl-cw", "2027-wpx-ssb", "2027-iaru-hf"]
-    demo_ops = [
-        ("K1DEMO", "NA1", "W1", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("N2DEMO", "NA1", "W2", "SOABHP", 0.94, False, True, "HIGH", False),
-        ("W3DEMO", "NA1", "W3", "SOABLP", 0.88, False, False, "LOW", True),
-        ("K4DEMO", "NA2", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("N4DEMO", "NA2", "", "SOABHP", 0.91, False, True, "HIGH", True),
-        ("DL1DEMO", "EU3", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("9A1DEMO", "EU6", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("S51DEMO", "EU6", "", "MS", 0.95, True, True, "HIGH", True),
-        ("JA1DEMO", "AS4", "", "SOABHP", 1.0, False, False, "HIGH", True),
-    ]
-    scores: list[dict[str, Any]] = []
-    for idx, eid in enumerate(sample_events):
-        base = 2_000_000 + idx * 450_000
-        for call, qa, sub, cat, ratio, is_m, is_a, pwr, _is_y in demo_ops:
-            if eid == "2027-iaru-hf" and call == "W3DEMO":
-                continue
-            scores.append({
-                "event_id": eid,
-                "source": "raw_3830",
-                "callsign": call,
-                "operator_call": call,
-                "qa": qa,
-                "sub_area": sub,
-                "home_qa": qa,
-                "category": cat,
-                "is_multi_op": is_m,
-                "is_assisted": is_a,
-                "power": pwr,
-                "raw_score": int(base * ratio),
-                "qsos": int(1400 * ratio + idx * 120),
-                "mults": int(310 * ratio + idx * 20),
-                "youth_flag": False,
-                "source_url": "",
-                "fetched_at": "demo-seed",
-            })
-    youth = [
-        {"callsign": "W3DEMO", "name": "Demo Youth NA1", "birth_year": 2005, "home_qa": "NA1", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "N4DEMO", "name": "Demo Youth NA2", "birth_year": 2004, "home_qa": "NA2", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "S51DEMO", "name": "Demo Youth EU6", "birth_year": 2003, "home_qa": "EU6", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "JA1DEMO", "name": "Demo Youth AS4", "birth_year": 2006, "home_qa": "AS4", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-    ]
-    return scores, youth

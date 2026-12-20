@@ -58,6 +58,11 @@ CREATE TABLE IF NOT EXISTS youth_roster (
     updated_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS station_locations (
+    url TEXT PRIMARY KEY,
+    qth TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS fetch_runs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     event_id TEXT NOT NULL,
@@ -338,14 +343,10 @@ class WrtcStore:
             cur = self._conn.execute("SELECT * FROM operator_overrides")
             return {r["callsign"]: dict(r) for r in cur.fetchall()}
 
-    def seed_if_empty(self, sample_scores: list[dict[str, Any]], sample_youth: list[dict[str, Any]]) -> bool:
+    def station_locations(self) -> dict[str, str]:
         with self._lock:
-            cur = self._conn.execute("SELECT COUNT(*) FROM scores")
-            count = int(cur.fetchone()[0])
-        if count > 0:
-            return False
-        if sample_scores:
-            self.upsert_scores(sample_scores)
-        if sample_youth:
-            self.upsert_youth(sample_youth)
-        return True
+            return dict(self._conn.execute("SELECT url, qth FROM station_locations"))
+
+    def save_location(self, url: str, qth: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute("INSERT OR REPLACE INTO station_locations VALUES (?, ?)", (url, qth))

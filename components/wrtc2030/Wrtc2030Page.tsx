@@ -41,6 +41,7 @@ type EventScore = {
   source: string;
   category: string;
   raw_score: number;
+  source_url: string;
   wrtc_points: number;
   weighting_factor: number;
   is_multi_op: boolean;
@@ -462,6 +463,10 @@ export default function Wrtc2030Page() {
         method: "POST",
         body: JSON.stringify({ event_id: eventId || undefined, source }),
       });
+      if (res.status === "busy") {
+        setNotice("A refresh is already running.");
+        return;
+      }
       const okCount = res.results?.filter((r) => r.status === "ok").length ?? 0;
       const errCount = res.results?.filter((r) => r.status === "error").length ?? 0;
       const rowsTotal = res.results?.reduce((acc, r) => acc + r.count, 0) ?? 0;
@@ -720,7 +725,17 @@ export default function Wrtc2030Page() {
                       <tr key={op.operator_call}>
                         <td className="wrtc-mono">{op.home_qa}</td>
                         <td className="wrtc-mono">#{op.qa_rank ?? "—"}</td>
-                        <td className="wrtc-mono"><strong>{op.operator_call}</strong></td>
+                        <td className="wrtc-mono">
+                          <strong>{op.operator_call}</strong>
+                          {op.all_events.filter((entry) => entry.source === "raw_3830" &&
+                            entry.source_url?.startsWith("https://www.3830scores.com/showrumor.php?")).map((entry) => (
+                            <div key={entry.event_id}>
+                              <a href={entry.source_url} target="_blank" rel="noreferrer" title={entry.event_name}>
+                                {entry.callsign} · {entry.raw_score.toLocaleString()}
+                              </a>
+                            </div>
+                          ))}
+                        </td>
                         <td className="wrtc-right wrtc-mono">{op.events_counted}/{op.events_entered}</td>
                         <td className="wrtc-right wrtc-mono"><strong>{op.total_points.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</strong></td>
                         <td className={`wrtc-right wrtc-mono ${op.gap_to_cutoff !== null && op.gap_to_cutoff >= 0 ? "wrtc-pos" : "wrtc-neg"}`}>
@@ -1109,7 +1124,7 @@ export default function Wrtc2030Page() {
             <div className="wrtc-card">
               <h2>3830 Raw &amp; Sponsor Final Score Sources</h2>
               <p className="wrtc-sub">
-                The backend pulls directly from allowlisted hosts with polite rate limiting. Final sponsor scores automatically supersede 3830 raw claimed scores when available.
+                Linked 3830 contests refresh every 15 minutes for 30 days after they start. Final sponsor scores automatically supersede 3830 raw claimed scores when available.
               </p>
               <div className="wrtc-table-wrap">
                 <table className="wrtc-table">
@@ -1142,7 +1157,7 @@ export default function Wrtc2030Page() {
                           <td className="wrtc-right">
                             <button
                               className="wrtc-btn"
-                              disabled={refreshing}
+                              disabled={refreshing || ev.date > new Date().toISOString().slice(0, 10)}
                               onClick={() => void triggerRefresh(ev.id, "both")}
                             >
                               Pull
@@ -1228,7 +1243,7 @@ export default function Wrtc2030Page() {
 
       <footer className="wrtc-footer">
         <span>WRTC 2030 Analysis · N4ML</span>
-        <span>Demo seed scores are clearly replaced when live 3830/sponsor data is fetched or imported.</span>
+        <span>3830 claims are provisional. Areas are estimated from reported locations and callsigns.</span>
       </footer>
     </div>
   );

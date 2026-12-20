@@ -7,6 +7,8 @@ Python 3 stdlib only, designed for a 1 CPU / 1 GiB RAM Debian VPS behind Nginx.
 from __future__ import annotations
 
 import argparse
+from datetime import date, datetime, timezone
+import logging
 import json
 import os
 import re
@@ -17,13 +19,13 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .fetchers import fetch_event_source, parse_scores_csv
-    from .rules import WRTC_2030_RULES, sample_seed_data
+    from .fetchers import fetch_event_source, parse_scores_csv, reported_qth, station_area
+    from .rules import WRTC_2030_RULES
     from .scoring import compute_standings, simulate_operator
     from .store import WrtcStore
 except ImportError:
-    from fetchers import fetch_event_source, parse_scores_csv  # type: ignore[no-redef]
-    from rules import WRTC_2030_RULES, sample_seed_data  # type: ignore[no-redef]
+    from fetchers import fetch_event_source, parse_scores_csv, reported_qth, station_area  # type: ignore[no-redef]
+    from rules import WRTC_2030_RULES  # type: ignore[no-redef]
     from scoring import compute_standings, simulate_operator  # type: ignore[no-redef]
     from store import WrtcStore  # type: ignore[no-redef]
 
@@ -31,14 +33,39 @@ MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 
 class WrtcService:
-    def __init__(self, db_path: str | Path, seed_demo: bool = True) -> None:
+    def __init__(self, db_path: str | Path) -> None:
         self.rules = WRTC_2030_RULES
         self.store = WrtcStore(db_path)
         self._refresh_lock = threading.Lock()
         self._refresh_running = False
-        if seed_demo:
-            sample_scores, sample_youth = sample_seed_data(self.rules)
-            self.store.seed_if_empty(sample_scores, sample_youth)
+
+    def auto_refresh(self, stop: threading.Event) -> None:
+        """Refresh recent editions while claims are coming in. Cache detail requests."""
+        while not stop.is_set():
+            today = datetime.now(timezone.utc).date()
+            for event in self.rules["events"]:
+                if not event.get("source_3830_url") or not 0 <= (today - date.fromisoformat(event["date"])).days <= 30:
+                    continue
+                try:
+                    self.refresh_sources(event["id"], "raw_3830")
+                    locations = self.store.station_locations()
+                    changed = False
+                    for row in self.store.get_scores(event["id"], "raw_3830"):
+                        if stop.is_set():
+                            return
+                        url = row["source_url"]
+                        if url in locations or not re.match(r"^(?:[KNW]|A[A-L])", row["callsign"]):
+                            continue
+                        try:
+                            self.store.save_location(url, reported_qth(url))
+                            changed = True
+                        except (ValueError, OSError):
+                            logging.warning("Could not read 3830 QTH for %s", row["callsign"])
+                    if changed:
+                        self.refresh_sources(event["id"], "raw_3830")
+                except Exception:
+                    logging.exception("Automatic refresh failed for %s", event["id"])
+            stop.wait(900)
 
     def refresh_sources(self, event_id: str | None = None, source_filter: str = "both") -> dict[str, Any]:
         if not self._refresh_lock.acquire(blocking=False):
@@ -56,7 +83,10 @@ class WrtcService:
                 if source_filter == "both"
                 else [source_filter]
             )
+            today = datetime.now(timezone.utc).date().isoformat()
             for event in events:
+                if event["date"] > today:
+                    continue
                 for src in sources:
                     if src not in ("raw_3830", "final_sponsor"):
                         continue
@@ -66,6 +96,11 @@ class WrtcService:
                             self.store.record_fetch_run(event["id"], src, "skipped", 0, "", message)
                             results.append({"event_id": event["id"], "source": src, "status": "skipped", "count": 0, "message": message})
                             continue
+                        if src == "raw_3830":
+                            locations = self.store.station_locations()
+                            for row in rows:
+                                if row["source_url"] in locations:
+                                    row["qa"], row["sub_area"] = station_area(row["callsign"], locations[row["source_url"]])
                         if rows:
                             count = self.store.upsert_scores(rows, replace_event_source=(event["id"], src))
                         else:
@@ -331,17 +366,22 @@ def main() -> None:
         "--db",
         default=os.environ.get("WRTC2030_DB", "/var/lib/n4ml-wrtc2030/wrtc2030.sqlite3"),
     )
-    parser.add_argument("--no-seed", action="store_true", help="Do not seed demo data if DB is empty")
+    parser.add_argument("--no-seed", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
-    service = WrtcService(args.db, seed_demo=not args.no_seed)
+    service = WrtcService(args.db)
     server = ThreadingHTTPServer((args.host, args.port), make_handler(service))
+    stop = threading.Event()
+    worker = threading.Thread(target=service.auto_refresh, args=(stop,), daemon=True)
+    worker.start()
     print(f"WRTC 2030 API listening on http://{args.host}:{args.port} (db: {args.db})", flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
+        stop.set()
+        worker.join()
         server.server_close()
         service.store.close()
 

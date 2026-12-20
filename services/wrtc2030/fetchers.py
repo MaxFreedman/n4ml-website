@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import html as html_lib
 import io
 import json
 import re
@@ -98,6 +99,10 @@ def parse_int(text: str) -> int:
 
 
 def parse_float(text: str) -> float | None:
+    duration = re.fullmatch(r"(\d+)[:Hh]([0-5]\d)", text.strip())
+    if duration:
+        return int(duration[1]) + int(duration[2]) / 60
+    text = text.replace(",", ".")
     match = re.search(r"\d+(?:\.\d+)?", str(text or ""))
     return float(match.group(0)) if match else None
 
@@ -123,61 +128,76 @@ def classify_category(cat_text: str) -> tuple[str, bool, bool, str]:
     return cat[:32], is_multi, is_assisted, power
 
 
+US_AREAS = {
+    ("NA1", "W1"): "ME NH VT MA CT RI EMA WMA",
+    ("NA1", "W2"): "NY NJ NLI ENY WNY NNJ SNJ NYC",
+    ("NA1", "W3"): "PA DE MD DC EPA WPA MDC",
+    ("NA2", ""): "KY VA TN NC TENNESSEE KENTUCKY VIRGINIA",
+    ("NA3", ""): "AL GA SC FL NFL SFL WCF ALABAMA GEORGIA FLORIDA",
+    ("NA4", ""): "TX NM OK AR LA MS NTX STX WTX TEXAS",
+    ("NA5", ""): "CA LAX ORG SDG SJV SV EB SCV SF SB",
+    ("NA6", "NORTH"): "WA OR ID MT WY EWA WWA",
+    ("NA6", "SOUTH"): "NV UT AZ ARIZONA NEVADA UTAH",
+    ("NA7", ""): "MI OH WV",
+    ("NA8", ""): "WI IL IN",
+    ("NA9", ""): "ND SD MN NE IA CO KS MO",
+    ("NA10", "WEST"): "AK",
+    ("OC1", ""): "HI",
+}
+
+PREFIX_AREAS = (
+    ("NA10", "VE|VA|VO|VY|KL7"),
+    ("NA11", "V2|VP2|VP9|KP[24]|XE"),
+    ("OC1", "KH6"),
+    ("EU1", "ES|JW|JX|L[A-N]|LY|O[FGHI]|OJ0|OY|S[A-M]|TF|YL"),
+    ("EU2", "3A|C3|F|TM|L[X]|O[NOPQRST]|P[A-I]"),
+    ("EU3", "D[A-R]|OE|OK|OL|OZ|OU|OV|HB"),
+    ("EU4", "C[QRSTU]|E[A-H]|ZB"),
+    ("EU5", "9H|I|T7|TK"),
+    ("EU6", "4O|9A|E7|LZ|S5|SV|Y[OPRTU]|Z3|Z6|ZA"),
+    ("EU8", "EI|EJ|G|M|2E"),
+    ("EU9", "ER|HA|HG|OM|S[N-O]|SP|SQ|3Z|HF|U[R-Z]"),
+    ("AS2", "4X|4Z"),
+    ("AS3", "HS|E2|VU|BY|9V|9M2"),
+    ("AS4", "HL|J[A-S]|7[K-N]|8[J-N]"),
+    ("OC2", "VK|ZL"),
+    ("SA1", "P[P-Y]|ZP"),
+    ("SA2", "LU|LW|CX|CE|HK|YV|PJ4"),
+)
+
+
+def station_area(call: str, qth: str = "", zone: str = "") -> tuple[str, str]:
+    """Prefer reported US location over the call district, which may be portable."""
+    call = call.strip().upper()
+    district = re.match(r"(?:[KNW][A-Z]?|A[A-L])(\d)", call)
+    if district and not call.startswith(("KL7", "KH6", "KP2", "KP4")):
+        for word in reversed(re.findall("[A-Z]+", qth.upper())):
+            for area, states in US_AREAS.items():
+                if word in states.split():
+                    return area
+        digit = district[1]
+        if digit in "123":
+            return "NA1", "W" + digit
+        return {"5": "NA4", "6": "NA5", "7": "NA6", "8": "NA7",
+                "9": "NA8", "0": "NA9"}.get(digit, "UNKNOWN"), ""
+    if re.match(r"^(U[A-I]|R)", call):
+        if parse_int(zone) == 19:
+            return "AS4", ""
+        return ("AS1" if parse_int(zone) in (17, 18) or re.match(r"(U[A-I]|R[A-Z]?)[890]", call) else "EU7"), ""
+    for qa, prefixes in PREFIX_AREAS:
+        if re.match(prefixes, call):
+            if qa == "EU1":
+                return qa, "SOUTH" if call.startswith(("ES", "LY", "YL")) else "NORTH"
+            if qa == "NA10":
+                return qa, "WEST" if re.match(r"V[EA][4-8]|VY1|KL7", call) else "EAST"
+            if qa == "SA2":
+                return qa, "NORTH" if call.startswith(("HK", "YV", "PJ4")) else "SOUTH"
+            return qa, ""
+    return "UNKNOWN", ""
+
+
 def map_call_to_qa(callsign: str, state_or_qth: str = "", zone: str = "") -> str:
-    """Best-effort heuristic mapping of callsign/QTH/zone to a WRTC Qualification Area.
-
-    Callers should override with exact DXCC/entity mapping where available.
-    """
-    call = callsign.strip().upper()
-    qth = state_or_qth.strip().upper()
-    # Strip portable prefix/suffix for prefix matching
-    parts = call.split("/")
-    base = max(parts, key=len) if parts else call
-    prefix_part = parts[0] if len(parts) > 1 and len(parts[0]) <= 3 else base
-
-    if qth in {"ME", "NH", "VT", "MA", "RI", "CT"} or re.match(r"^[KNW]1", prefix_part):
-        return "NA1"
-    if qth in {"NY", "NJ"} or re.match(r"^[KNW]2", prefix_part):
-        return "NA2"
-    if qth in {"PA", "DE", "MD", "DC"} or re.match(r"^[KNW]3", prefix_part):
-        return "NA3"
-    if qth in {"VA", "NC", "SC", "GA", "FL", "AL", "TN", "KY"} or re.match(r"^[KNW]4", prefix_part):
-        return "NA4"
-    if qth in {"TX", "LA", "MS", "AR", "OK", "NM"} or re.match(r"^[KNW]5", prefix_part):
-        return "NA5"
-    if qth in {"CA"} or re.match(r"^[KNW]6", prefix_part):
-        return "NA6"
-    if qth in {"WA", "OR", "ID", "MT", "WY", "NV", "UT", "AZ"} or re.match(r"^[KNW]7", prefix_part):
-        return "NA7"
-    if qth in {"MI", "OH", "WV", "IN", "IL", "WI"} or re.match(r"^[KNW][89]", prefix_part):
-        return "NA8"
-    if qth in {"MN", "IA", "MO", "ND", "SD", "NE", "KS", "CO"} or re.match(r"^[KNW]0", prefix_part):
-        return "NA9"
-    if re.match(r"^(VE|VA|VO|VY)", prefix_part):
-        return "NA10"
-    if re.match(r"^(DL|DA|DB|DC|DD|DF|DG|DH|DJ|DK|DM|DN|DO|DP|DQ|DR)", prefix_part):
-        return "EU3"
-    if re.match(r"^(9A|S5|OE|HA|OM|OK|OL|SP|SQ|SO|SN|3Z|HF)", prefix_part):
-        return "EU4"
-    if re.match(r"^(G|M|2E|GM|MM|GW|MW|GI|MI|EI|EJ)", prefix_part):
-        return "EU1"
-    if re.match(r"^(F|TM|ON|OO|OP|OQ|OR|OS|OT|PA|PB|PC|PD|PE|PF|PG|PH|PI|LX)", prefix_part):
-        return "EU2"
-    if re.match(r"^(OH|OF|OG|OI|SM|SA|SB|SC|SD|SE|SF|SG|SH|SI|SJ|SK|SL|LA|LB|LC|LD|LE|LF|LG|LH|LI|LJ|LK|LL|LM|LN|OZ|OU|OV|OX)", prefix_part):
-        return "EU5"
-    if re.match(r"^(EA|EB|EC|ED|EE|EF|EG|EH|CT|CR|CS|CQ|I[A-Z0-9]|IK|IZ|IU|IW|IN|IS)", prefix_part):
-        return "EU6"
-    if re.match(r"^(UA|UB|UC|UD|UE|UF|UG|UH|UI|R[0-9A-Z])", prefix_part):
-        if zone and parse_int(zone) in (17, 18, 19):
-            return "AS1"
-        return "EU7"
-    if re.match(r"^(JA|JE|JF|JG|JH|JI|JJ|JK|JL|JM|JN|JO|JP|JQ|JR|JS|7[K-N]|8[J-N])", prefix_part):
-        return "AS2"
-    if re.match(r"^(VK|ZL)", prefix_part):
-        return "OC1"
-    if re.match(r"^(PY|PP|PQ|PR|PS|PT|PU|PV|PW|PX|LU|LW|CX|CE|HK|YV)", prefix_part):
-        return "SA1"
-    return "UNKNOWN"
+    return station_area(callsign, state_or_qth, zone)[0]
 
 
 class _TableExtractor(HTMLParser):
@@ -186,7 +206,7 @@ class _TableExtractor(HTMLParser):
     def __init__(self) -> None:
         super().__init__()
         self.tables: list[list[list[str]]] = []
-        self._in_table = 0
+        self._parents = []
         self._in_row = False
         self._in_cell = False
         self._current_table: list[list[str]] = []
@@ -195,10 +215,11 @@ class _TableExtractor(HTMLParser):
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "table":
-            self._in_table += 1
-            if self._in_table == 1:
-                self._current_table = []
-        elif tag == "tr" and self._in_table == 1:
+            self._parents.append((self._current_table, self._current_row, self._cell_chunks,
+                                  self._in_row, self._in_cell))
+            self._current_table = []
+            self._in_row = self._in_cell = False
+        elif tag == "tr" and self._parents:
             self._in_row = True
             self._current_row = []
         elif tag in ("td", "th") and self._in_row:
@@ -218,10 +239,11 @@ class _TableExtractor(HTMLParser):
             if any(self._current_row):
                 self._current_table.append(self._current_row)
             self._in_row = False
-        elif tag == "table" and self._in_table > 0:
-            self._in_table -= 1
-            if self._in_table == 0 and self._current_table:
+        elif tag == "table" and self._parents:
+            if self._current_table:
                 self.tables.append(self._current_table)
+            (self._current_table, self._current_row, self._cell_chunks,
+             self._in_row, self._in_cell) = self._parents.pop()
 
 
 def extract_tables(html: str) -> list[list[list[str]]]:
@@ -232,6 +254,11 @@ def extract_tables(html: str) -> list[list[list[str]]]:
 
 def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[dict[str, Any]]:
     """Parse 3830scores.com currecscores/summary HTML tables into normalized score rows."""
+    # A submission can be repeated under a Youth overlay.
+    links = {
+        html_lib.unescape(label).upper().replace("Ø", "0"): urllib.parse.urljoin(source_url, link)
+        for link, label in re.findall(r'href="(showrumor[.]php[?]arg=[^"]+)">([^<]+)</a>', html)
+    }
     tables = extract_tables(html)
     rows: list[dict[str, Any]] = []
     for table in tables:
@@ -239,7 +266,7 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
             continue
         header_idx = -1
         headers: list[str] = []
-        for idx, row in enumerate(table[:5]):
+        for idx, row in enumerate(table):
             joined = " ".join(c.lower() for c in row)
             if "call" in joined and "score" in joined:
                 header_idx = idx
@@ -261,23 +288,31 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
         c_mult = col("mult", "zone", "sec", "dx", "cty")
         c_class = col("class", "cat")
         c_hrs = col("hrs", "hour", "time")
-        c_op = col("op")
+        c_op = next((i for i, h in enumerate(headers) if h in ("op", "operator", "operators")), None)
         c_qth = col("qth", "st", "state", "cntry", "country", "dxcc")
         if c_call is None or c_score is None:
             continue
 
+        section = table[header_idx - 1][0] if header_idx and len(table[header_idx - 1]) == 1 else ""
         for data_row in table[header_idx + 1:]:
+            if len(data_row) == 1:
+                section = data_row[0]
+                continue
             if len(data_row) <= max(c_call, c_score):
                 continue
-            call = data_row[c_call].strip().upper()
-            if not call or not re.match(r"^[A-Z0-9/]{3,16}$", call):
+            label = data_row[c_call].strip().upper().replace("Ø", "0")
+            match = re.fullmatch(r"([A-Z0-9/]{3,16})(?:\(([^)]+)\))?", label)
+            if not match:
                 continue
+            call, annotation = match.groups()
             score = parse_int(data_row[c_score])
             if score <= 0:
                 continue
-            cat_text = data_row[c_class] if c_class is not None and c_class < len(data_row) else ""
+            cat_text = data_row[c_class] if c_class is not None and c_class < len(data_row) else section
             cat, is_multi, is_assisted, power = classify_category(cat_text)
             op_text = data_row[c_op].strip().upper() if c_op is not None and c_op < len(data_row) else ""
+            if annotation and not annotation.startswith("@"):
+                op_text = annotation.split("@")[0]
             op_call = op_text.split()[0].strip(",") if op_text else call
             if not re.match(r"^[A-Z0-9/]{3,16}$", op_call):
                 op_call = call
@@ -288,7 +323,8 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
                 "source": "raw_3830",
                 "callsign": call,
                 "operator_call": op_call,
-                "qa": map_call_to_qa(call, qth_text),
+                "qa": station_area(call, qth_text)[0],
+                "sub_area": station_area(call, qth_text)[1],
                 "category": cat,
                 "is_multi_op": is_multi,
                 "is_assisted": is_assisted,
@@ -298,9 +334,13 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
                 "mults": parse_int(data_row[c_mult]) if c_mult is not None and c_mult < len(data_row) else 0,
                 "hours": parse_float(data_row[c_hrs]) if c_hrs is not None and c_hrs < len(data_row) else None,
                 "youth_flag": youth_flag,
-                "source_url": source_url,
+                "source_url": links.get(label, source_url),
             })
-    return rows
+    unique = {}
+    for row in rows:
+        prior = unique.setdefault(row["callsign"], row)
+        prior["youth_flag"] |= row["youth_flag"]
+    return list(unique.values())
 
 
 def parse_sponsor_results(content: str, event_id: str, source_url: str = "") -> list[dict[str, Any]]:
@@ -395,6 +435,15 @@ def parse_scores_csv(
     return rows
 
 
+def reported_qth(url: str) -> str:
+    if not re.fullmatch(r"https://www[.]3830scores[.]com/showrumor[.]php[?]arg=[a-zA-Z0-9%+=/-]+", url):
+        raise ValueError("Unexpected 3830 submission URL")
+    match = re.search(r"QTH:\s*([^<\n]*)", polite_get(url))
+    if not match:
+        raise ValueError("Missing QTH field")
+    return html_lib.unescape(match[1]).strip().upper()[:100]
+
+
 def fetch_event_source(event: dict[str, Any], source: str) -> tuple[list[dict[str, Any]], str, str]:
     """Fetch a single event's raw_3830 or final_sponsor data.
 
@@ -405,7 +454,13 @@ def fetch_event_source(event: dict[str, Any], source: str) -> tuple[list[dict[st
         if not url:
             return [], "", "No 3830 URL configured for this event yet"
         body = polite_get(url)
+        if event["id"] == "2026-9adx":
+            heading = " ".join(html_lib.unescape(re.sub("<[^>]+>", " ", body)).split())
+            if "9A DX Contest 2026 Dec 19 Claimed Scores" not in heading:
+                raise ValueError("3830 returned a different contest or edition")
         rows = parse_3830_raw_html(body, event["id"], source_url=url)
+        if not rows:
+            raise ValueError("No 3830 scores parsed; retaining previous scores")
         return rows, url, f"Parsed {len(rows)} 3830 raw scores"
 
     if source == "final_sponsor":
