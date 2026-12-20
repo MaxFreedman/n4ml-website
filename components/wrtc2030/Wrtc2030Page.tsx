@@ -210,14 +210,14 @@ function TimelineChart({ timeline }: { timeline: TimelinePoint[] }) {
           return (
             <g key={tick}>
               <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="#e7e4da" strokeWidth="1" />
-              <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="#5d6a70">
+              <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="var(--w-muted)">
                 {tick.toLocaleString()}
               </text>
             </g>
           );
         })}
-        <path d={stdPath} fill="none" stroke="#f06435" strokeWidth="2.5" />
-        <path d={youthPath} fill="none" stroke="#138a96" strokeWidth="2" strokeDasharray="5 4" />
+        <path d={stdPath} fill="none" stroke="var(--w-accent)" strokeWidth="2.5" />
+        <path d={youthPath} fill="none" stroke="var(--w-teal)" strokeWidth="2" strokeDasharray="5 4" />
         {timeline.map((p, i) => {
           if (p.event_points === null && !p.simulated) return null;
           return (
@@ -226,7 +226,7 @@ function TimelineChart({ timeline }: { timeline: TimelinePoint[] }) {
               cx={xFor(i)}
               cy={yFor(p.cumulative_total)}
               r={p.simulated ? 5 : 3.5}
-              fill={p.simulated ? "#102731" : "#f06435"}
+              fill={p.simulated ? "var(--w-navy)" : "var(--w-accent)"}
               stroke="#fff"
               strokeWidth="1.2"
             >
@@ -245,7 +245,7 @@ function TimelineChart({ timeline }: { timeline: TimelinePoint[] }) {
               y={height - 10}
               textAnchor="middle"
               fontSize="9"
-              fill="#5d6a70"
+              fill="var(--w-muted)"
             >
               {p.date.slice(0, 7)}
             </text>
@@ -253,9 +253,9 @@ function TimelineChart({ timeline }: { timeline: TimelinePoint[] }) {
         })}
       </svg>
       <div className="wrtc-chart-legend">
-        <span><i style={{ background: "#f06435" }} />Standard cumulative (best 10)</span>
-        <span><i style={{ background: "#138a96" }} />Youth cumulative (best 6)</span>
-        <span><i style={{ background: "#102731", width: 8, height: 8, borderRadius: "50%" }} />Simulated event</span>
+        <span><i style={{ background: "var(--w-accent)" }} />Standard cumulative (best 10)</span>
+        <span><i style={{ background: "var(--w-teal)" }} />Youth cumulative (best 6)</span>
+        <span><i style={{ background: "var(--w-navy)", width: 8, height: 8, borderRadius: "50%" }} />Simulated event</span>
       </div>
     </div>
   );
@@ -626,7 +626,7 @@ export default function Wrtc2030Page() {
               <p className="wrtc-sub">
                 Normalized scores prefer sponsor final results over manual imports and 3830 raw claimed scores when &ldquo;Best available&rdquo; is selected.
               </p>
-              <div className="wrtc-controls">
+              <div className="wrtc-controls wrtc-filters">
                 <label>
                   Qualification Area
                   <select value={qaFilter} onChange={(e) => { setPage(1); setQaFilter(e.target.value); }}>
@@ -1064,7 +1064,7 @@ export default function Wrtc2030Page() {
               </div>
 
               <div style={{ marginTop: 16 }}>
-                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "#5d6a70", marginBottom: 6 }}>
+                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--w-muted)", marginBottom: 6 }}>
                   Bulk Import Youth Roster (CSV or JSON)
                 </label>
                 <textarea
@@ -1109,7 +1109,7 @@ export default function Wrtc2030Page() {
                           <td className="wrtc-mono">{ev.date}</td>
                           <td>
                             <strong>{ev.name}</strong>
-                            <div style={{ fontSize: 11, color: "#5d6a70" }}>
+                            <div style={{ fontSize: 11, color: "var(--w-muted)" }}>
                               {ev.source_3830_url || counts.raw_3830 ? "3830 linked" : "3830 auto-discovery"} ·{" "}
                               {counts.final_sponsor ? "Final results imported" : "Awaiting sponsor results"}
                             </div>

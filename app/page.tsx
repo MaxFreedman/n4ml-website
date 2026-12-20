@@ -1,3 +1,4 @@
+import Station from "./Station";
 import "./home.css";
 
 const projects = [
@@ -6,7 +7,7 @@ const projects = [
     name: "MB4X Radio Archive",
     type: "Contest log & audio",
     description:
-      "The MB4X log from the 2026 IARU HF Championship, with 4,606 contacts and the station's stereo audio recording. Find a QSO, cue the recording, and listen to each radio separately.",
+      "Find a contact from the 2026 IARU HF Championship and hear it as it happened at MB4X. Listen to either radio or both together.",
     note: "4,606 QSOs · 24 hours of audio",
     href: "/projects/mb4x-radio-archive/",
     linkText: "Explore the archive",
@@ -14,10 +15,10 @@ const projects = [
   {
     number: "02",
     name: "WRTC 2030 Analysis",
-    type: "Qualification tracker & simulator",
+    type: "Standings & simulation",
     description:
-      "Pull raw claimed scores from 3830scores.com and final results from contest sponsors, simulate performance over time across Qualification Areas, and identify youth qualifiers.",
-    note: "Live API backend · Editable youth roster",
+      "See where you stand in your qualification area, follow the youth race, and try out different scores for upcoming contests.",
+    note: "3830 claims · Sponsor results",
     href: "/projects/wrtc2030/",
     linkText: "Open analyzer",
   },
@@ -31,6 +32,10 @@ export default function HomePage() {
       <header className="n4-header">
         <div className="n4-container n4-header-inner">
           <a className="n4-brand" href="/" aria-label="Max Freedman, N4ML — home">
+            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 31l6-17 6 17m-10-4h8M12 18a8 8 0 0 1 0-11m12 11a8 8 0 0 0 0-11M8 22A14 14 0 0 1 8 3m20 19a14 14 0 0 0 0-19"/>
+              <circle cx="18" cy="13" r="2" fill="currentColor"/>
+            </svg>
             <strong>N4ML</strong>
             <span>Max Freedman</span>
           </a>
@@ -45,46 +50,20 @@ export default function HomePage() {
       <main id="content" tabIndex={-1}>
         <section className="n4-hero n4-container" aria-labelledby="intro-title">
           <div className="n4-hero-copy">
-            <p className="n4-overline">Amateur radio / N4ML</p>
-            <h1 id="intro-title">Hi, I&apos;m Max.</h1>
+            <p className="n4-overline">Amateur radio operator · N4ML</p>
+            <h1 id="intro-title">Hi, I&apos;m <em>Max.</em></h1>
             <p className="n4-lede">
-              I&apos;m an amateur radio operator who likes contests, ambitious
-              DXpeditions, and building things that make radio projects easier.
+              I chase distant signals, compete in radio contests, and build tools for the people I meet on the air.
             </p>
-            <p className="n4-hero-detail">
-              This is a place for the projects I&apos;ve made, the things I&apos;ve
-              learned, and whatever I&apos;m working on next.
-            </p>
-            <a className="n4-text-link" href="#projects">See what I&apos;ve built <span aria-hidden="true">↓</span></a>
+            <a className="n4-text-link" href="#projects">Explore my projects <span aria-hidden="true">↓</span></a>
           </div>
-
-          <aside className="n4-hero-aside" aria-label="A few things about me">
-            <div className="n4-call-sign">N4ML<span className="n4-call-period">.</span></div>
-            <p>Licensed since 2016</p>
-            <dl>
-              <div>
-                <dt>On the air</dt>
-                <dd>Contesting, DX, remote operating</dd>
-              </div>
-              <div>
-                <dt>At work</dt>
-                <dd>Education &amp; learning at ARRL</dd>
-              </div>
-              <div>
-                <dt>Also</dt>
-                <dd>Director, NCDXF</dd>
-              </div>
-            </dl>
-          </aside>
+          <Station />
         </section>
 
         <section className="n4-projects n4-container" id="projects" aria-labelledby="projects-title">
           <div className="n4-section-heading">
-            <div>
-              <p className="n4-overline">01 / Projects</p>
-              <h2 id="projects-title">Things I&apos;ve made.</h2>
-            </div>
-            <p>Mostly radio-related. All built to solve a real problem or explore an interesting one.</p>
+            <h2 id="projects-title">Radio projects</h2>
+            <span aria-hidden="true">− · &nbsp; · · · · − &nbsp; − − &nbsp; · − · ·</span>
           </div>
           <div className="n4-project-list">
             {projects.map((project) => (
@@ -107,20 +86,29 @@ export default function HomePage() {
         <section className="n4-about" id="about" aria-labelledby="about-title">
           <div className="n4-container n4-about-grid">
             <div>
-              <p className="n4-overline">02 / About</p>
+              <p className="n4-overline">About me</p>
               <h2 id="about-title">A little background.</h2>
             </div>
             <div className="n4-about-copy">
               <p>
-                I got my amateur radio license in 2016. Since then, radio has taken me
-                into contest stations, classrooms, and expedition planning meetings.
-                I&apos;ve been involved with WRTC and the 3Y0K Bouvet Island expedition,
-                and I serve as a director of the Northern California DX Foundation.
+                I grew up in Charleston, South Carolina, and got my ham license in 2016
+                when I was 12. Eight years later, Billy, AA4NU, invited me to operate
+                from his station for Phone Sweepstakes. It was my first time running
+                a frequency on SSB. Instead of tuning around looking for someone to work,
+                I called CQ and let them find me.
               </p>
               <p>
-                My day job is in education and learning at ARRL. I work on resources
-                for instructors and students, and on making it easier for someone to
-                get started in amateur radio and find their next challenge.
+                In 2025 I joined the PJ2 youth DXpedition to Curaçao. In March 2026,
+                I helped set up camp for the 3Y0K Bouvet Island expedition.
+                A few months later, Willow Mauldin, W7WLW, and I competed in the World
+                Radiosport Team Championship in the UK as MB4X. If you worked us,
+                you can <a href="/projects/mb4x-radio-archive/">listen back to our contact</a>.
+              </p>
+              <p>
+                I owe a lot to the hams who made room for me at their stations. These days I get to help other people get started
+                through my work with teachers and instructors at ARRL. I also serve
+                on the board of the Northern California DX Foundation, where I help
+                review requests for DXpedition funding.
               </p>
               <p>
                 Off the air, I cook, fish, and camp. I also have a bad habit of
@@ -133,7 +121,7 @@ export default function HomePage() {
 
         <section className="n4-elsewhere n4-container" id="elsewhere" aria-labelledby="elsewhere-title">
           <div>
-            <p className="n4-overline">03 / Elsewhere</p>
+            <p className="n4-overline">Elsewhere</p>
             <h2 id="elsewhere-title">Find me around.</h2>
           </div>
           <div className="n4-links">
