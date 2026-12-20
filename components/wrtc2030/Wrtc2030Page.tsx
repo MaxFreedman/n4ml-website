@@ -1124,7 +1124,7 @@ export default function Wrtc2030Page() {
             <div className="wrtc-card">
               <h2>3830 Raw &amp; Sponsor Final Score Sources</h2>
               <p className="wrtc-sub">
-                Linked 3830 contests refresh every 15 minutes for 30 days after they start. Final sponsor scores automatically supersede 3830 raw claimed scores when available.
+                The site finds 3830 editions automatically and checks claims every 15 minutes for 30 days. It checks sponsors daily until results appear, then weekly for corrections. Final sponsor scores automatically supersede 3830 raw claimed scores when available.
               </p>
               <div className="wrtc-table-wrap">
                 <table className="wrtc-table">
@@ -1147,8 +1147,8 @@ export default function Wrtc2030Page() {
                           <td>
                             <strong>{ev.name}</strong>
                             <div style={{ fontSize: 11, color: "#5d6a70" }}>
-                              {ev.source_3830_url ? "3830 linked" : "3830 URL pending"} ·{" "}
-                              {ev.source_sponsor_url ? "Sponsor linked" : "Sponsor URL pending"}
+                              {ev.source_3830_url || counts.raw_3830 ? "3830 linked" : "3830 auto-discovery"} ·{" "}
+                              {counts.final_sponsor ? "Final results imported" : "Awaiting sponsor results"}
                             </div>
                           </td>
                           <td className="wrtc-right wrtc-mono">{counts.raw_3830 ?? 0}</td>

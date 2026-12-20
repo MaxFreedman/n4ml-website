@@ -136,7 +136,7 @@ class WrtcStore:
                 str(row.get("source_url") or ""),
                 str(row.get("fetched_at") or now),
             ))
-        with self._lock:
+        with self._lock, self._conn:
             if replace_event_source is not None:
                 event_id, source = replace_event_source
                 self._conn.execute(
@@ -218,6 +218,14 @@ class WrtcStore:
                 (event_id, source, status, records_count, url, message[:500], utc_now_iso()),
             )
             self._conn.commit()
+
+    def last_sponsor_check(self, event_id: str) -> str | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT fetched_at FROM fetch_runs WHERE event_id=? AND source='final_sponsor' "
+                "AND url!='manual-import' ORDER BY id DESC LIMIT 1", (event_id,)
+            ).fetchone()
+            return row[0] if row else None
 
     def get_latest_fetch_runs(self, limit: int = 100) -> list[dict[str, Any]]:
         with self._lock:

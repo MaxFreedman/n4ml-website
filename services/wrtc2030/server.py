@@ -19,12 +19,14 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from .fetchers import fetch_event_source, parse_scores_csv, reported_qth, station_area
+    from .sources import fetch_event_source
+    from .fetchers import parse_scores_csv, reported_qth, station_area
     from .rules import WRTC_2030_RULES
     from .scoring import compute_standings, simulate_operator
     from .store import WrtcStore
 except ImportError:
-    from fetchers import fetch_event_source, parse_scores_csv, reported_qth, station_area  # type: ignore[no-redef]
+    from sources import fetch_event_source
+    from fetchers import parse_scores_csv, reported_qth, station_area  # type: ignore[no-redef]
     from rules import WRTC_2030_RULES  # type: ignore[no-redef]
     from scoring import compute_standings, simulate_operator  # type: ignore[no-redef]
     from store import WrtcStore  # type: ignore[no-redef]
@@ -34,38 +36,56 @@ MAX_REQUEST_BYTES = 2 * 1024 * 1024
 
 class WrtcService:
     def __init__(self, db_path: str | Path) -> None:
-        self.rules = WRTC_2030_RULES
+        self.rules = {**WRTC_2030_RULES, "events": [dict(e) for e in WRTC_2030_RULES["events"]]}
         self.store = WrtcStore(db_path)
         self._refresh_lock = threading.Lock()
         self._refresh_running = False
 
+    def refresh_due(self, now: datetime) -> None:
+        counts = self.store.get_score_counts()
+        for event in self.rules["events"]:
+            age = (now.date() - date.fromisoformat(event["date"])).days
+            if age < 0:
+                continue
+            eid = event["id"]
+            if age <= 30:
+                self.refresh_sources(eid, "raw_3830")
+            last = self.store.last_sponsor_check(eid)
+            interval = 7 if counts.get(eid, {}).get("final_sponsor") else 1
+            if not last or (now - datetime.fromisoformat(last.replace("Z", "+00:00"))).days >= interval:
+                self.refresh_sources(eid, "final_sponsor")
+
     def auto_refresh(self, stop: threading.Event) -> None:
-        """Refresh recent editions while claims are coming in. Cache detail requests."""
+        """Run independently of visitors. Avoid delaying other contests for QTH lookups."""
+        while not stop.is_set():
+            try:
+                self.refresh_due(datetime.now(timezone.utc))
+            except Exception:
+                logging.exception("Automatic score refresh failed")
+            stop.wait(900)
+
+    def cache_locations(self, stop: threading.Event) -> None:
         while not stop.is_set():
             today = datetime.now(timezone.utc).date()
             for event in self.rules["events"]:
-                if not event.get("source_3830_url") or not 0 <= (today - date.fromisoformat(event["date"])).days <= 30:
+                if not 0 <= (today - date.fromisoformat(event["date"])).days <= 30:
                     continue
-                try:
+                locations = self.store.station_locations()
+                changed = False
+                for row in self.store.get_scores(event["id"], "raw_3830"):
+                    if stop.is_set():
+                        return
+                    url = row["source_url"]
+                    if url in locations or not re.match(r"^(?:[KNW]|A[A-L])", row["callsign"]):
+                        continue
+                    try:
+                        self.store.save_location(url, reported_qth(url))
+                        changed = True
+                    except (ValueError, OSError):
+                        logging.warning("Could not read 3830 QTH for %s", row["callsign"])
+                if changed:
                     self.refresh_sources(event["id"], "raw_3830")
-                    locations = self.store.station_locations()
-                    changed = False
-                    for row in self.store.get_scores(event["id"], "raw_3830"):
-                        if stop.is_set():
-                            return
-                        url = row["source_url"]
-                        if url in locations or not re.match(r"^(?:[KNW]|A[A-L])", row["callsign"]):
-                            continue
-                        try:
-                            self.store.save_location(url, reported_qth(url))
-                            changed = True
-                        except (ValueError, OSError):
-                            logging.warning("Could not read 3830 QTH for %s", row["callsign"])
-                    if changed:
-                        self.refresh_sources(event["id"], "raw_3830")
-                except Exception:
-                    logging.exception("Automatic refresh failed for %s", event["id"])
-            stop.wait(900)
+            stop.wait(300)
 
     def refresh_sources(self, event_id: str | None = None, source_filter: str = "both") -> dict[str, Any]:
         if not self._refresh_lock.acquire(blocking=False):
@@ -97,10 +117,23 @@ class WrtcService:
                             results.append({"event_id": event["id"], "source": src, "status": "skipped", "count": 0, "message": message})
                             continue
                         if src == "raw_3830":
+                            event["source_3830_url"] = url
                             locations = self.store.station_locations()
                             for row in rows:
                                 if row["source_url"] in locations:
                                     row["qa"], row["sub_area"] = station_area(row["callsign"], locations[row["source_url"]])
+                        else:
+                            claims = {r["callsign"]: r for r in self.store.get_scores(event["id"], "raw_3830")}
+                            for row in rows:
+                                claim = claims.get(row["callsign"])
+                                if not claim:
+                                    continue
+                                if not row.get("explicit_location"):
+                                    row["qa"], row["sub_area"] = claim["qa"], claim["sub_area"]
+                                if row["operator_call"] == row["callsign"] and not row["is_multi_op"]:
+                                    row["operator_call"] = claim["operator_call"]
+                                if row["operator_call"] == claim["operator_call"]:
+                                    row["youth_flag"] |= bool(claim["youth_flag"])
                         if rows:
                             count = self.store.upsert_scores(rows, replace_event_source=(event["id"], src))
                         else:
@@ -374,6 +407,8 @@ def main() -> None:
     stop = threading.Event()
     worker = threading.Thread(target=service.auto_refresh, args=(stop,), daemon=True)
     worker.start()
+    locations = threading.Thread(target=service.cache_locations, args=(stop,), daemon=True)
+    locations.start()
     print(f"WRTC 2030 API listening on http://{args.host}:{args.port} (db: {args.db})", flush=True)
     try:
         server.serve_forever()
@@ -382,6 +417,7 @@ def main() -> None:
     finally:
         stop.set()
         worker.join()
+        locations.join()
         server.server_close()
         service.store.close()
 

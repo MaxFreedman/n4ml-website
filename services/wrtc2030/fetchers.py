@@ -442,33 +442,3 @@ def reported_qth(url: str) -> str:
     if not match:
         raise ValueError("Missing QTH field")
     return html_lib.unescape(match[1]).strip().upper()[:100]
-
-
-def fetch_event_source(event: dict[str, Any], source: str) -> tuple[list[dict[str, Any]], str, str]:
-    """Fetch a single event's raw_3830 or final_sponsor data.
-
-    Returns (rows, url_used, status_message).
-    """
-    if source == "raw_3830":
-        url = event.get("source_3830_url") or ""
-        if not url:
-            return [], "", "No 3830 URL configured for this event yet"
-        body = polite_get(url)
-        if event["id"] == "2026-9adx":
-            heading = " ".join(html_lib.unescape(re.sub("<[^>]+>", " ", body)).split())
-            if "9A DX Contest 2026 Dec 19 Claimed Scores" not in heading:
-                raise ValueError("3830 returned a different contest or edition")
-        rows = parse_3830_raw_html(body, event["id"], source_url=url)
-        if not rows:
-            raise ValueError("No 3830 scores parsed; retaining previous scores")
-        return rows, url, f"Parsed {len(rows)} 3830 raw scores"
-
-    if source == "final_sponsor":
-        url = event.get("source_sponsor_url") or ""
-        if not url:
-            return [], "", "No sponsor final-results URL configured for this event yet"
-        body = polite_get(url)
-        rows = parse_sponsor_results(body, event["id"], source_url=url)
-        return rows, url, f"Parsed {len(rows)} sponsor final scores"
-
-    raise ValueError(f"Unsupported source: {source}")

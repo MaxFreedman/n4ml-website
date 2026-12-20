@@ -44,7 +44,7 @@ ASIA_QAS = {"AS1", "AS2", "AS3", "AS4"}
 WAE_EU_QAS = {"EU1", "EU2", "EU3", "EU4", "EU5", "EU6", "EU7", "EU8", "EU9"}
 
 EVENTS: list[dict[str, Any]] = [
-    {"id": "2026-9adx", "name": "9A DX Contest (Mixed) 2026", "short_name": "9A DX 26", "date": "2026-12-19", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "https://www.3830scores.com/currecscores.php?arg=Rv7J0izV7nnneU", "source_sponsor_url": ""},
+    {"id": "2026-9adx", "name": "9A DX Contest (Mixed) 2026", "short_name": "9A DX 26", "date": "2026-12-19", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "https://www.3830scores.com/currecscores.php?arg=Rv7J0izV7nnneU", "source_sponsor_url": "https://9adx-contest.com/index.php"},
     {"id": "2027-arrl-cw", "name": "ARRL International DX CW 2027", "short_name": "ARRL CW 27", "date": "2027-02-20", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
     {"id": "2027-arrl-ssb", "name": "ARRL International DX SSB 2027", "short_name": "ARRL SSB 27", "date": "2027-03-06", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
     {"id": "2027-wpx-ssb", "name": "CQ WW WPX SSB 2027", "short_name": "WPX SSB 27", "date": "2027-03-27", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scoresph.htm"},
