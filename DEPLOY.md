@@ -114,3 +114,15 @@ sudo -u n4ml-deploy /usr/local/sbin/n4ml-site status
 ```
 
 To change to a domain later, update Nginx and DNS, obtain HTTPS, then change `SITE_URL` and `VPS_URL` and run the workflow on `main`.
+
+## VPS journal budget
+
+The production host caps the persistent system journal at 512 MiB. This applies to all services. To apply the same budget on another dedicated host, install the drop-in and restart journald.
+
+```sh
+sudo install -D -m 0644 deploy/60-n4ml-journal.conf /etc/systemd/journald.conf.d/60-n4ml-journal.conf
+sudo systemctl restart systemd-journald
+sudo journalctl --disk-usage
+```
+
+To enforce the cap immediately, `sudo journalctl --rotate --vacuum-size=512M` permanently removes the oldest archived journals. Active files can take usage slightly over the limit.

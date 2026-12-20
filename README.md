@@ -49,3 +49,9 @@ npm test
 npm run test:deploy
 npm run package
 ```
+
+## WRTC standings API
+
+Run `python3 services/wrtc2030/server.py --db /tmp/wrtc-local.sqlite3` alongside Vite for local development. The service automatically checks linked score sources.
+
+`GET /api/wrtc2030/standings?page=1&pageSize=50` returns a page of operators and the fields `page`, `page_size`, `pages`, and `matching_operators`. Pages start at 1 and contain 50 operators by default, up to 100. Scores and ranks are calculated before filtering by area or youth status. The server keeps one ranking snapshot per process and invalidates it on score or roster writes through the service. Clients requesting gzip receive compressed responses of 1 KiB or more.

@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS operator_overrides (
 
 class WrtcStore:
     def __init__(self, db_path: str | Path) -> None:
+        self.revision = 0
         self.db_path = Path(db_path)
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
@@ -170,6 +171,7 @@ class WrtcStore:
                 prepared,
             )
             self._conn.commit()
+            self.revision += 1
         return len(prepared)
 
     def get_scores(self, event_id: str | None = None, source_mode: str = "best") -> list[dict[str, Any]]:
@@ -186,7 +188,7 @@ class WrtcStore:
                 cur = self._conn.execute("SELECT * FROM scores WHERE event_id = ?", (event_id,))
             else:
                 cur = self._conn.execute("SELECT * FROM scores")
-            all_rows = [dict(r) for r in cur.fetchall()]
+            all_rows = [dict(r) for r in cur]
 
         if source_mode != "best":
             return [r for r in all_rows if r["source"] == source_mode]
@@ -293,6 +295,7 @@ class WrtcStore:
                 prepared,
             )
             self._conn.commit()
+            self.revision += 1
         return len(prepared)
 
     def delete_youth(self, callsign: str) -> bool:
@@ -302,6 +305,7 @@ class WrtcStore:
                 (normalize_call(callsign),),
             )
             self._conn.commit()
+            self.revision += 1
             return cur.rowcount > 0
 
     def import_youth_payload(self, content: str, fmt: str = "auto") -> int:

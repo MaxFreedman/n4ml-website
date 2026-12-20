@@ -7,6 +7,7 @@ Python 3 stdlib only, designed for a 1 CPU / 1 GiB RAM Debian VPS behind Nginx.
 from __future__ import annotations
 
 import argparse
+import gzip
 from datetime import date, datetime, timezone
 import logging
 import json
@@ -40,6 +41,39 @@ class WrtcService:
         self.store = WrtcStore(db_path)
         self._refresh_lock = threading.Lock()
         self._refresh_running = False
+
+        # Only retain one ranking snapshot on the small VPS. Concurrent readers
+        # share a single computation, including across page and QA changes.
+        self._ranking_lock = threading.RLock()
+        self._ranking_key = None
+        self._ranking = None
+
+    def rankings(self, source, event_id=None):
+        with self._ranking_lock:
+            key = (self.store.revision, source, event_id)
+            if self._ranking_key != key:
+                self._ranking = self._ranking_key = None
+                self._ranking = compute_standings(
+                    self.store.get_scores(event_id, source), self.rules, self.store.list_youth()
+                )
+                self._ranking_key = key
+            return self._ranking
+
+    def standings_page(self, source, event_id, qa, youth_only, page, size):
+        if page < 1 or not 1 <= size <= 100:
+            raise ValueError("Page must be positive and pageSize must be between 1 and 100")
+        ranking = self.rankings(source, event_id)
+        rows = ranking["operators"]
+        if qa.upper() != "ALL":
+            rows = [op for op in rows if op["home_qa"] == qa.upper()]
+        if youth_only:
+            rows = sorted((o for o in rows if o["is_youth"]), key=lambda o: (
+                o.get("youth_rank") or float("inf"), -o["youth_total_points"], o["operator_call"]))
+        pages = max(1, (len(rows) + size - 1) // size)
+        page = min(page, pages)
+        return {**ranking, "operators": rows[(page - 1) * size:page * size],
+                "page": page, "page_size": size, "pages": pages, "matching_operators": len(rows),
+                "source_mode": source, "event_filter": event_id, "qa_filter": qa}
 
     def refresh_due(self, now: datetime) -> None:
         counts = self.store.get_score_counts()
@@ -159,7 +193,15 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             return
 
         def _send(self, status: int, body: bytes, content_type: str = "application/json; charset=utf-8", extra_headers: dict[str, str] | None = None) -> None:
+            encodings = {}
+            for token in self.headers.get("Accept-Encoding", "").lower().split(","):
+                coding, _, params = token.strip().partition(";")
+                encodings[coding.strip()] = not re.fullmatch(r"\s*q\s*=\s*0(?:\.0*)?\s*", params)
             self.send_response(status)
+            self.send_header("Vary", "Accept-Encoding")
+            if len(body) >= 1024 and encodings.get("gzip", encodings.get("*", False)):
+                body = gzip.compress(body, compresslevel=1)
+                self.send_header("Content-Encoding", "gzip")
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
@@ -232,18 +274,10 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                         return
                     event_id = query.get("event", [None])[0] or None
                     youth_only = query.get("youthOnly", ["0"])[0] in ("1", "true", "yes")
-                    scores = service.store.get_scores(event_id=event_id, source_mode=source)
-                    youth = service.store.list_youth()
-                    standings = compute_standings(
-                        scores,
-                        service.rules,
-                        youth_roster=youth,
-                        qa_filter=qa,
-                        youth_only=youth_only,
+                    standings = service.standings_page(
+                        source, event_id, qa, youth_only, int(query.get("page", ["1"])[0]),
+                        int(query.get("pageSize", ["50"])[0]),
                     )
-                    standings["source_mode"] = source
-                    standings["event_filter"] = event_id
-                    standings["qa_filter"] = qa
                     self._send_json(200, standings)
                     return
 
@@ -251,9 +285,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                 if match_op:
                     call = urllib.parse.unquote(match_op.group(1)).upper()
                     source = query.get("source", ["best"])[0]
-                    scores = service.store.get_scores(source_mode=source)
-                    youth = service.store.list_youth()
-                    standings = compute_standings(scores, service.rules, youth_roster=youth)
+                    standings = service.rankings(source)
                     found = next((o for o in standings["operators"] if o["operator_call"] == call), None)
                     if not found:
                         self._send_json(404, {"error": f"Operator {call} not found"})
@@ -308,16 +340,18 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     if not isinstance(projected, list):
                         self._send_json(400, {"error": "projected_events must be a list"})
                         return
-                    scores = service.store.get_scores(source_mode=source)
-                    youth = service.store.list_youth()
-                    result = simulate_operator(
-                        scores,
-                        service.rules,
-                        youth,
-                        operator_call=op_call,
-                        home_qa=home_qa,
-                        projected_events=projected,
-                    )
+                    # Serialize simulations with cache fills on the single-core host.
+                    with service._ranking_lock:
+                        baseline = service.rankings(source)
+                        result = simulate_operator(
+                            service.store.get_scores(source_mode=source),
+                            service.rules,
+                            service.store.list_youth(),
+                            operator_call=op_call,
+                            home_qa=home_qa,
+                            projected_events=projected,
+                            baseline=baseline,
+                        )
                     self._send_json(200, result)
                     return
 

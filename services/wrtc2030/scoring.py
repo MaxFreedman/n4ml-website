@@ -379,6 +379,7 @@ def simulate_operator(
     operator_call: str,
     home_qa: str | None = None,
     projected_events: list[dict[str, Any]] | None = None,
+    baseline: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Run a what-if simulation for an operator with projected event points/scores."""
     op_call = operator_call.strip().upper()
@@ -387,12 +388,13 @@ def simulate_operator(
     projected_events = projected_events or []
     events_by_id = {e["id"]: e for e in rules["events"]}
 
-    baseline = compute_standings(scores, rules, youth_roster)
+    if baseline is None:
+        baseline = compute_standings(scores, rules, youth_roster)
     base_op = next((o for o in baseline["operators"] if o["operator_call"] == op_call), None)
     resolved_qa = (home_qa or (base_op["home_qa"] if base_op else "") or "NA1").upper()
 
     # Clone scores and replace/inject projected events for this operator
-    sim_scores = [dict(s) for s in scores]
+    sim_scores = list(scores)
 
     # Build area leaders per event so users can simulate by % of leader or raw score
     area_leader_weighted: dict[tuple[str, str], float] = defaultdict(float)

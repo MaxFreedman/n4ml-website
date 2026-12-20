@@ -82,6 +82,10 @@ type QaSummary = {
 };
 
 type StandingsResponse = {
+  page: number;
+  pages: number;
+  page_size: number;
+  matching_operators: number;
   operators: OperatorStanding[];
   qa_summaries: QaSummary[];
   youth_qualifiers: OperatorStanding[];
@@ -295,107 +299,67 @@ export default function Wrtc2030Page() {
   const [importSource, setImportSource] = useState("manual");
   const [importScoreText, setImportScoreText] = useState("");
 
-  const loadStandings = useCallback(async () => {
-    const params = new URLSearchParams({
-      qa: qaFilter,
-      source: sourceFilter,
-      youthOnly: youthOnly ? "1" : "0",
-    });
-    if (eventFilter) params.set("event", eventFilter);
-    const data = await apiJson<StandingsResponse>(`/standings?${params.toString()}`);
-    setStandings(data);
-    return data;
-  }, [qaFilter, sourceFilter, eventFilter, youthOnly]);
-
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const [rulesData, standingsData, youthData, statusData] = await Promise.all([
-        apiJson<Rules>("/rules"),
-        loadStandings(),
-        apiJson<{ youth: YouthEntry[] }>("/youth"),
-        apiJson<StatusResponse>("/status"),
-      ]);
-      setRules(rulesData);
-      setYouthRoster(youthData.youth);
-      setStatus(statusData);
-      if (!importEventId && rulesData.events.length > 0) {
-        setImportEventId(rulesData.events[0].id);
-      }
-      if (!simCall && standingsData.operators.length > 0) {
-        setSimCall(standingsData.operators[0].operator_call);
-        setSimQa(standingsData.operators[0].home_qa);
-      }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? `WRTC 2030 API unavailable (${err.message}). Make sure the backend service is running on port 8787.`
-          : "WRTC 2030 API unavailable.",
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [importEventId, loadStandings, simCall]);
+  const [page, setPage] = useState(1);
+  const [reload, setReload] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const globalYouth = tab === "youth";
 
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const [rulesData, standingsData, youthData, statusData] = await Promise.all([
-          apiJson<Rules>("/rules"),
-          apiJson<StandingsResponse>("/standings?qa=ALL&source=best&youthOnly=0"),
-          apiJson<{ youth: YouthEntry[] }>("/youth"),
-          apiJson<StatusResponse>("/status"),
-        ]);
+    Promise.all([apiJson<Rules>("/rules"), apiJson<{ youth: YouthEntry[] }>("/youth"), apiJson<StatusResponse>("/status")])
+      .then(([data, roster, state]) => {
         if (cancelled) return;
-        setRules(rulesData);
-        setStandings(standingsData);
-        setYouthRoster(youthData.youth);
-        setStatus(statusData);
-        if (rulesData.events.length > 0) {
-          setImportEventId((prev) => prev || rulesData.events[0].id);
-        }
-        if (standingsData.operators.length > 0) {
-          setSimCall((prev) => prev || standingsData.operators[0].operator_call);
-          setSimQa((prev) => prev || standingsData.operators[0].home_qa);
-        }
-      } catch (err) {
-        if (cancelled) return;
-        setError(
-          err instanceof Error
-            ? `WRTC 2030 API unavailable (${err.message}). Make sure the backend service is running on port 8787.`
-            : "WRTC 2030 API unavailable.",
-        );
-      } finally {
-        if (!cancelled) setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!rules) return;
-    let cancelled = false;
-    const params = new URLSearchParams({
-      qa: qaFilter,
-      source: sourceFilter,
-      youthOnly: youthOnly ? "1" : "0",
-    });
-    if (eventFilter) params.set("event", eventFilter);
-    apiJson<StandingsResponse>(`/standings?${params.toString()}`)
-      .then((data) => {
-        if (!cancelled) setStandings(data);
+        setRules(data);
+        setYouthRoster(roster.youth);
+        setStatus(state);
+        setImportEventId((prev) => prev || data.events[0]?.id || "");
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load standings");
+        if (!cancelled) setError(err instanceof Error ? err.message : "Failed to load contest data");
       });
-    return () => {
-      cancelled = true;
-    };
-  }, [qaFilter, sourceFilter, eventFilter, youthOnly, rules]);
+    return () => { cancelled = true; };
+  }, [reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      qa: globalYouth ? "ALL" : qaFilter,
+      source: sourceFilter,
+      youthOnly: globalYouth || youthOnly ? "1" : "0",
+      page: String(page),
+      pageSize: "50",
+    });
+    if (eventFilter && !globalYouth) params.set("event", eventFilter);
+    // Defer to avoid a duplicate request when StrictMode replays the effect.
+    void Promise.resolve().then(async () => {
+      if (controller.signal.aborted) return;
+      setLoading(true);
+      try {
+        const data = await apiJson<StandingsResponse>(`/standings?${params}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        setStandings(data);
+        if (data.operators.length) {
+          setSimCall((prev) => prev || data.operators[0].operator_call);
+          setSimQa((prev) => prev || data.operators[0].home_qa);
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load standings");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    });
+    return () => controller.abort();
+  }, [qaFilter, sourceFilter, eventFilter, youthOnly, globalYouth, page, revision, reload]);
+
+  const pagination = standings && standings.pages > 1 && (
+    <nav className="wrtc-controls" aria-label="Standings pages">
+      <button className="wrtc-btn" disabled={loading || standings.page <= 1}
+        onClick={() => setPage(standings.page - 1)}>Previous</button>
+      <span aria-live="polite">Page {standings.page} of {standings.pages} · {standings.matching_operators.toLocaleString()} operators</span>
+      <button className="wrtc-btn" disabled={loading || standings.page >= standings.pages}
+        onClick={() => setPage(standings.page + 1)}>Next</button>
+    </nav>
+  );
 
   const eventsById = useMemo(() => {
     const map = new Map<string, WrtcEvent>();
@@ -471,11 +435,8 @@ export default function Wrtc2030Page() {
       const errCount = res.results?.filter((r) => r.status === "error").length ?? 0;
       const rowsTotal = res.results?.reduce((acc, r) => acc + r.count, 0) ?? 0;
       setNotice(`Refresh finished: ${okCount} succeeded (${rowsTotal} rows), ${errCount} errors.`);
-      const [statusData] = await Promise.all([
-        apiJson<StatusResponse>("/status"),
-        loadStandings(),
-      ]);
-      setStatus(statusData);
+      setRevision((v) => v + 1);
+      setStatus(await apiJson<StatusResponse>("/status"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Refresh failed");
     } finally {
@@ -507,7 +468,7 @@ export default function Wrtc2030Page() {
       setYouthBirthYear("");
       setYouthNotes("");
       setNotice("Youth roster updated.");
-      await loadStandings();
+      setRevision((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save youth entry");
     }
@@ -519,7 +480,7 @@ export default function Wrtc2030Page() {
       await apiJson(`/youth/${encodeURIComponent(callsign)}`, { method: "DELETE" });
       setYouthRoster((prev) => prev.filter((y) => y.callsign !== callsign));
       setNotice(`Removed ${callsign} from youth roster.`);
-      await loadStandings();
+      setRevision((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not delete youth entry");
     }
@@ -537,7 +498,7 @@ export default function Wrtc2030Page() {
       setYouthRoster(res.youth);
       setYouthImportText("");
       setNotice(`Imported ${res.imported} youth roster entries.`);
-      await loadStandings();
+      setRevision((v) => v + 1);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Youth import failed");
     }
@@ -558,8 +519,8 @@ export default function Wrtc2030Page() {
       });
       setImportScoreText("");
       setNotice(`Imported ${res.imported} score rows into ${importEventId} (${importSource}).`);
-      const [statusData] = await Promise.all([apiJson<StatusResponse>("/status"), loadStandings()]);
-      setStatus(statusData);
+      setRevision((v) => v + 1);
+      setStatus(await apiJson<StatusResponse>("/status"));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Score import failed");
     }
@@ -583,7 +544,7 @@ export default function Wrtc2030Page() {
         <div className="wrtc-header-actions">
           <button
             className="wrtc-btn wrtc-btn-ghost"
-            onClick={() => void loadAll()}
+            onClick={() => { setError(null); setReload((v) => v + 1); }}
             disabled={loading}
           >
             Reload Data
@@ -610,7 +571,7 @@ export default function Wrtc2030Page() {
           <button
             key={id}
             className={`wrtc-tab ${tab === id ? "active" : ""}`}
-            onClick={() => setTab(id)}
+            onClick={() => { if ((id === "youth") !== globalYouth) setPage(1); setTab(id); }}
           >
             {label}
           </button>
@@ -668,7 +629,7 @@ export default function Wrtc2030Page() {
               <div className="wrtc-controls">
                 <label>
                   Qualification Area
-                  <select value={qaFilter} onChange={(e) => setQaFilter(e.target.value)}>
+                  <select value={qaFilter} onChange={(e) => { setPage(1); setQaFilter(e.target.value); }}>
                     <option value="ALL">All Areas</option>
                     {rules.qualification_areas.map((a) => (
                       <option key={a.code} value={a.code}>
@@ -679,7 +640,7 @@ export default function Wrtc2030Page() {
                 </label>
                 <label>
                   Score Source
-                  <select value={sourceFilter} onChange={(e) => setSourceFilter(e.target.value)}>
+                  <select value={sourceFilter} onChange={(e) => { setPage(1); setSourceFilter(e.target.value); }}>
                     <option value="best">Best available (Final → Manual → 3830)</option>
                     <option value="final_sponsor">Sponsor final scores only</option>
                     <option value="raw_3830">3830 raw scores only</option>
@@ -688,7 +649,7 @@ export default function Wrtc2030Page() {
                 </label>
                 <label>
                   Event Filter
-                  <select value={eventFilter} onChange={(e) => setEventFilter(e.target.value)}>
+                  <select value={eventFilter} onChange={(e) => { setPage(1); setEventFilter(e.target.value); }}>
                     <option value="">All 24 events</option>
                     {rules.events.map((ev) => (
                       <option key={ev.id} value={ev.id}>{ev.date.slice(0, 7)} · {ev.name}</option>
@@ -699,7 +660,7 @@ export default function Wrtc2030Page() {
                   <input
                     type="checkbox"
                     checked={youthOnly}
-                    onChange={(e) => setYouthOnly(e.target.checked)}
+                    onChange={(e) => { setPage(1); setYouthOnly(e.target.checked); }}
                   />
                   Youth only
                 </label>
@@ -773,6 +734,7 @@ export default function Wrtc2030Page() {
                   </tbody>
                 </table>
               </div>
+              {pagination}
             </div>
           </>
         )}
@@ -1024,6 +986,7 @@ export default function Wrtc2030Page() {
                   </tbody>
                 </table>
               </div>
+              {pagination}
             </div>
 
             <div className="wrtc-card">
