@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, stat } from "node:fs/promises";
+import { readFile, readdir, stat } from "node:fs/promises";
 import test from "node:test";
 
 test("static export contains the personal home and MB4X project", async () => {
@@ -8,12 +8,13 @@ test("static export contains the personal home and MB4X project", async () => {
     readFile(new URL("../dist/projects/mb4x-radio-archive/index.html", import.meta.url), "utf8"),
     readFile(new URL("../dist/projects/wrtc2030/index.html", import.meta.url), "utf8"),
   ]);
+  assert.deepEqual((await readdir(new URL("../dist/projects/", import.meta.url))).sort(),
+    ["mb4x-radio-archive", "wrtc2030"]);
   assert.match(home, /<title>Max Freedman \/ N4ML<\/title>/i);
   assert.match(home, /src="\/assets\/[^"]+\.js"/i);
   const homeSource = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
   assert.match(homeSource, /3Y0K Bouvet Island expedition/i);
   assert.match(homeSource, /href: "\/projects\/mb4x-radio-archive\/"/);
-  assert.match(homeSource, /href: "\/projects\/expeditionops\/"/);
   assert.match(homeSource, /href: "\/projects\/wrtc2030\/"/);
   assert.match(home, /amateur radio, contesting, DXpeditions/i);
   const html = archive;

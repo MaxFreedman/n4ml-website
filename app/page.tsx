@@ -13,16 +13,6 @@ const projects = [
   },
   {
     number: "02",
-    name: "ExpeditionOps",
-    type: "DXpedition planning",
-    description:
-      "A tool for the part of a DXpedition that happens before the pileups: equipment lists, baggage assignments, travel details, and all the little things that need to arrive together.",
-    note: "Browser demo · Data stays on your device",
-    href: "/projects/expeditionops/",
-    linkText: "Try the demo",
-  },
-  {
-    number: "03",
     name: "WRTC 2030 Analysis",
     type: "Qualification tracker & simulator",
     description:

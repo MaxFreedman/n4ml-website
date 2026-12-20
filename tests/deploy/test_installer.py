@@ -22,7 +22,6 @@ class InstallerTests(unittest.TestCase):
 
     def bundle(self, commit='a' * 40, broken=False):
         files = {'index.html': b'home', 'projects/mb4x-radio-archive/index.html': b'archive',
-                 'projects/expeditionops/index.html': b'expedition',
                  'projects/wrtc2030/index.html': b'wrtc2030', 'data/contacts.json': b'{}',
                  'data/manifest.json': b'{}', 'release.json': json.dumps({'commit': commit}).encode()}
         files.update({f'audio/recording-{n:02}.mp3': b'sample audio' for n in range(1, 9)})

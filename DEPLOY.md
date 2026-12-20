@@ -71,13 +71,11 @@ Certbot prompts for account details and terms. Add `-d www.YOUR_DOMAIN` only if 
 curl --fail https://YOUR_DOMAIN/healthz
 curl --fail https://YOUR_DOMAIN/release.json
 curl --fail -I https://YOUR_DOMAIN/projects/mb4x-radio-archive/
-curl --fail -I https://YOUR_DOMAIN/projects/expeditionops/
+curl --fail -I https://YOUR_DOMAIN/projects/wrtc2030/
 curl --fail -r 0-15 -D - -o /dev/null https://YOUR_DOMAIN/audio/recording-01.mp3
 ```
 
-The audio request should return **206 Partial Content**. Open both projects in a browser, test archive playback, and export/import an ExpeditionOps backup. Missing paths/assets return 404, not the homepage.
-
-ExpeditionOps remains browser-local. Plans saved under the old GitHub origin are not copied by moving server files; import JSON backups into the new origin. Unpublishing the old site does not delete browser storage, but the new domain cannot read it directly.
+The audio request should return **206 Partial Content**. Open both projects in a browser, test archive playback, and check the WRTC standings. Missing paths/assets return 404, not the homepage.
 
 ## Updates and rollback
 
@@ -89,7 +87,7 @@ sudo n4ml-site rollback
 sudo n4ml-site status
 ```
 
-Rollback verifies the previous release before switching; running it again switches back. There is no server-side user data in the releases. Back up `/etc/nginx` and `/etc/letsencrypt` separately, and keep ExpeditionOps JSON backups.
+Rollback verifies the previous release before switching; running it again switches back. There is no server-side user data in the releases. Back up `/etc/nginx` and `/etc/letsencrypt` and the WRTC SQLite database separately.
 
 References: [Nginx static serving](https://docs.nginx.com/nginx/admin-guide/web-server/serving-static-content/), [precompressed files](https://nginx.org/en/docs/http/ngx_http_gzip_static_module.html), [Debian's Certbot package](https://packages.debian.org/trixie/python3-certbot-nginx).
 
