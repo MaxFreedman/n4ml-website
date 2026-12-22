@@ -14,7 +14,10 @@ export type Outlook = {
     solar: Record<string, Record<Region, { HP: number; LP: number }>>;
     typical: Record<string, Record<Region, Record<string, number>>>;
     error: Record<Region, Record<string, number>>;
-    power: { cw: number; ssb: number; mixed: number };
+    /** Low-power score as a share of high power, and how much that varies between operators (log scale). */
+    power: Record<Region, { cw: number; ssb: number; mixed: number }>;
+    power_spread: number;
+    strength: { bins: number[]; coef: number[][]; sd: number[]; mode: { gain: number; prior: number } };
   };
   solar: [month: string, flux: number, predicted: number][];
 };
@@ -26,8 +29,6 @@ export type Advice = Option & { event: SimEvent; options: Option[]; top: number;
 export const SOLO: Category[] = ["SO_HP", "SOA_HP", "SO_LP", "SOA_LP"];
 /** Tiers from lowest to highest: a score also sets the mark for every tier after it (Table 5). */
 const ORDER = ["SO_LP", "SOA_LP", "SO_HP", "SOA_HP"];
-/** Flux during the years the low-power ratio was measured. */
-const USUAL_FLUX = 145;
 const PERSONAL_SPREAD = 0.25;
 
 const region = (area: string): Region => (area.startsWith("NA") ? "NA" : area.startsWith("EU") ? "EU" : "DX");
@@ -102,25 +103,52 @@ function weightedQuantile(items: [value: number, weight: number][], q: number): 
   return sorted[sorted.length - 1][0];
 }
 
-/** Strength in a full effort: high-power score as a share of the area's best. Few results lean on 50%. */
-export function strength(me: Contender | undefined, family: string, outlook: Outlook, benchmarks: Benchmarks): number {
-  const items: [number, number][] = [[0.5, 2]];
-  const relevance = (other: string) => (other === family ? 3 : mode(other) === mode(family) ? 1.5 : 0.75);
+export type Strength = { overall: number; sd: number; cw: number; ssb: number; results: number; lowRecord: number };
+
+/**
+ * Expected strength over the coming cycle: high-power score as a share of the area's best. A regression on
+ * 30,867 past two-year cycles turns a record like this one into what such operators went on to do.
+ */
+export function strength(me: Contender | undefined, outlook: Outlook): Strength {
+  const { model } = outlook;
+  const log = (share: number) => clamp(Math.log(share), -7, 0.3);
+  const newest = Math.max(0, ...Object.values(outlook.tops).flatMap((f) => Object.values(f).flatMap((years) => Object.keys(years).map(Number))));
+  const solo: { value: number; recent: boolean; mode: string; low: boolean }[] = [];
+  const team: number[] = [];
+  const power = (low: boolean, which: "cw" | "ssb" | "mixed") => low ? model.power[region(me!.home_qa)][which] : 1;
   for (const r of me?.history ?? []) {
-    if (r.multi || !r.solo_best) continue;
-    const power = isLow(r.tier) ? outlook.model.power[mode(r.family)] : 1;
-    items.push([clamp(r.raw / power / r.solo_best, 0.01, 1), relevance(r.family)]);
+    if (!r.solo_best) continue;
+    const which = mode(r.family);
+    if (r.multi) team.push(log(r.raw / r.solo_best));
+    else solo.push({ value: log(r.raw / r.solo_best / power(isLow(r.tier), which)), recent: r.year > newest - 2, mode: which, low: isLow(r.tier) });
   }
   for (const r of me?.live ?? []) {
-    if (!r.multi && !r.away) items.push([clamp(r.points / areaValue(benchmarks, me!.home_qa, familyOf(r.event_id)), 0.01, 1), relevance(familyOf(r.event_id))]);
+    if (!r.raw || !r.solo_best) continue;
+    const which = mode(familyOf(r.event_id));
+    if (r.multi) team.push(log(r.raw / r.solo_best));
+    else solo.push({ value: log(r.raw / r.solo_best / power(Boolean(r.low), which)), recent: true, mode: which, low: Boolean(r.low) });
   }
-  return weightedQuantile(items, 0.7);
-}
-
-/** Overall strength on one dial, for the slider. */
-export function overallStrength(me: Contender | undefined, families: string[], outlook: Outlook, benchmarks: Benchmarks): number {
-  const logs = families.map((f) => Math.log(strength(me, f, outlook, benchmarks)));
-  return Math.exp(logs.reduce((a, b) => a + b, 0) / Math.max(1, logs.length));
+  const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
+  const upper = (list: number[]) => mean([...list].sort((a, b) => b - a).slice(0, Math.max(1, Math.ceil(list.length * 2 / 3))));
+  const values = solo.map((x) => x.value);
+  const recent = solo.filter((x) => x.recent).map((x) => x.value);
+  const top = values.length ? upper(values) : 0;
+  const features = [1, top, recent.length ? upper(recent) : top, values.length ? Math.max(...values) : 0, team.length ? Math.max(...team) : 0,
+    team.length ? 1 : 0, Math.log1p(team.length), Math.log1p(values.length), Math.log1p(recent.length)];
+  const row = model.strength.bins.findIndex((most) => values.length <= most);
+  const overall = clamp(features.reduce((sum, x, i) => sum + x * model.strength.coef[row][i], 0), -6, 0.1);
+  const offset = (which: string) => {
+    const own = solo.filter((x) => x.mode === which).map((x) => x.value);
+    const { gain, prior } = model.strength.mode;
+    return own.length ? gain * own.length / (own.length + prior) * (mean(own) - mean(values)) : 0;
+  };
+  // Proven front-runners are more predictable, but only a long record proves it.
+  const steady = values.length > 10 && overall > Math.log(0.5) ? 0.35 : Infinity;
+  return {
+    overall: Math.exp(overall), sd: Math.min(model.strength.sd[row], steady), results: values.length,
+    lowRecord: solo.length ? solo.filter((x) => x.low).length / solo.length : 0,
+    cw: Math.exp(offset("cw")), ssb: Math.exp(offset("ssb")),
+  };
 }
 
 export function multiStrength(me: Contender | undefined): { category: Category; share: number } | null {
@@ -145,23 +173,19 @@ function option(input: Input, event: SimEvent, category: Category, edge: Edge, r
   };
 }
 
-/** Low-power score as a share of high power. It shrinks as the sun fades. */
-export function powerFactor(outlook: Outlook, area: string, event: Pick<SimEvent, "id" | "date">): number {
-  const family = familyOf(event.id);
-  const slope = outlook.model.solar[family][region(area)];
-  const flux = fluxAt(outlook.solar, monthOf(event.date));
-  return clamp(outlook.model.power[mode(family)] * (flux / USUAL_FLUX) ** (slope.LP - slope.HP), 0.15, 1);
-}
+/** Low-power score as a share of high power. Within one operator it barely changes with solar flux. */
+export const powerFactor = (outlook: Outlook, area: string, event: Pick<SimEvent, "id">): number =>
+  outlook.model.power[region(area)][mode(familyOf(event.id))];
 
 /** Every solo category in one contest, best first. */
 export function soloOptions(input: Input, event: SimEvent): Option[] {
-  const { outlook, settings, call, me, benchmarks } = input;
+  const { outlook, settings, call, me } = input;
   const family = familyOf(event.id);
   const best = forecastTop(outlook, settings.area, event, "SOA_HP", call);
   if (!best) return [];
-  const overall = overallStrength(me, Object.keys(benchmarks.values[settings.area] ?? { [family]: 0 }), outlook, benchmarks);
-  const own = strength(me, family, outlook, benchmarks);
-  const skill = clamp(settings.strength === null ? own : own / overall * settings.strength / 100, 0.01, 1.3);
+  const own = strength(me, outlook);
+  const which = mode(family);
+  const skill = clamp((settings.strength === null ? own.overall : settings.strength / 100) * (which === "mixed" ? 1 : own[which]), 0.002, 1.3);
   const editions = Object.values(outlook.tops[settings.area]?.[family] ?? {});
   return SOLO.flatMap((category) => {
     // Some sponsors have no assisted category; everyone is compared together there.
@@ -267,25 +291,41 @@ export function advise(input: Input): { advice: Advice[]; plan: Plan } {
 
 export type Confidence = { percent: number; low: number; high: number };
 
+/** Middle of each fifth of a bell curve. */
+const FIFTHS = [-1.28, -0.52, 0, 0.52, 1.28];
+
 /**
- * How far the odds hold up when the model's guesses are wrong. Replays the plan with your strength, the
- * low-power penalty and rivals' activity each off by a plausible amount. Confidence is 100% minus the
- * width of the range that covers the middle 80% of those answers.
+ * How far the odds hold up given what we cannot know yet: your strength, and how much you keep on low power.
+ * Both vary by measured amounts. Confidence is 100% minus the width of the middle 80% of the answers.
  */
-export function confidence(input: Omit<Parameters<typeof simulatePlan>[0], "line">, lines: [line: Float64Array, weight: number][]): Confidence {
+export function confidence(input: Parameters<typeof simulatePlan>[0], trials = 500): Confidence {
+  const { plan, doubt = 0, lowDoubt = 0, lowRecord = 0 } = input;
+  const line = input.line.subarray(0, trials);
   const odds: [number, number][] = [];
-  const steps: [number, number][] = [[-1, 0.25], [0, 0.5], [1, 0.25]];
-  for (const [strengthStep, w1] of steps) for (const [powerStep, w2] of steps) {
-    const plan = Object.fromEntries(Object.entries(input.plan).map(([id, entry]) => {
-      const shift = strengthStep * (input.doubt ?? 0) * 1.2 + (isLow(entry.category) ? powerStep * 0.25 : 0);
+  for (const a of doubt ? FIFTHS : [0]) for (const b of lowDoubt ? FIFTHS : [0]) {
+    const shifted = Object.fromEntries(Object.entries(plan).map(([id, entry]) => {
+      const shift = a * doubt + b * lowDoubt * ((isLow(entry.category) ? 1 : 0) - lowRecord);
       return [id, entry.edge
         ? { ...entry, edge: { ...entry.edge, mean: entry.edge.mean + shift } }
         : { ...entry, percent: clamp(entry.percent * Math.exp(shift), 0, 100) }];
     }));
-    for (const [line, w3] of lines) odds.push([simulatePlan({ ...input, plan, line, doubt: 0, withPath: false }).odds, w1 * w2 * w3]);
+    odds.push([simulatePlan({ ...input, plan: shifted, line, doubt: 0, lowDoubt: 0, withPath: false }).odds, 1]);
   }
   const low = weightedQuantile(odds, 0.1), high = weightedQuantile(odds, 0.9);
   return { low, high, percent: Math.round(clamp(1 - (high - low), 0.05, 0.95) * 100) };
+}
+
+/** The strength that gives an even chance, or null if even 110% does not. */
+export function strengthNeeded(input: Input, simulate: (plan: Plan) => number): number | null {
+  const oddsAt = (percent: number) => simulate(advise({ ...input, settings: { ...input.settings, strength: percent } }).plan);
+  if (oddsAt(110) < 0.5) return null;
+  let low = 1, high = 110;
+  while (high - low > 1) {
+    const mid = Math.floor((low + high) / 2);
+    if (oddsAt(mid) >= 0.5) high = mid;
+    else low = mid;
+  }
+  return high;
 }
 
 /** Each category's winning score next to the best high-power one, here and in the region as a whole. */

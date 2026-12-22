@@ -65,7 +65,11 @@ results since 2023, which the API downloads in the background into `<db name>-hi
 
 `components/wrtc2030/advisor.ts` picks contests and categories. It forecasts each winning score from the area's past
 winning scores, adjusted for solar flux, using `services/wrtc2030/data/model.json`. That file was fitted once to official
-results from 2008 to 2026. NOAA's flux forecast refreshes weekly, with `solar.json` as the fallback. In a backtest on 2025
-and 2026 results, with the model refitted on data through 2024, an operator at half the area's best score earned 698 points
-a contest from its picks, against 547 for unassisted high power, 454 for assisted high power and 749 for perfect picks.
-Those figures assume low power keeps 50 to 65% of a high-power score, estimated from operators who have entered both.
+results from 2008 to 2026, and also holds the low-power scores and operator-strength regression. NOAA's flux forecast
+refreshes weekly, with `solar.json` as the fallback. With the model refitted on data through 2024, an operator at half
+the area's best score earned 714 points a contest in 2025 and 2026 from its picks, against 547 for unassisted high power,
+723 for always running low power and 759 for perfect picks.
+
+`RIVALS` in `simEngine.ts` sets how much rivals change between cycles. It was tuned on the 2015 to 2020 cycles and graded
+on 2021 to 2026, so retune it only against a new held-out period.
+The scripts that measured all this are in [`research/wrtc2030`](research/wrtc2030/README.md).

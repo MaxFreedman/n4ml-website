@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { advise, confidence, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength } from "../components/wrtc2030/advisor.ts";
+import { advise, confidence, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength, strengthNeeded } from "../components/wrtc2030/advisor.ts";
 import { simulatePlan } from "../components/wrtc2030/simEngine.ts";
 
 const model = JSON.parse(readFileSync(new URL("../services/wrtc2030/data/model.json", import.meta.url)));
@@ -59,12 +59,16 @@ test("the plan holds the asked number of contests and respects the multi-op limi
   assert.equal(advice.filter((a) => a.category === "MS").length, 1);
 });
 
-test("strength follows results but leans on 50% when there are few", () => {
-  const result = (raw, n) => Array.from({ length: n }, () => ({ family: "cqww-cw", year: 2025, tier: "SO_HP", share: raw, raw, solo_best: 1, points: 0, multi: false }));
-  const of = (history) => strength(history && { home_qa: "NA1", live: [], history }, "cqww-cw", outlook(5e5), benchmarks);
-  assert.equal(of(undefined), 0.5);
-  assert.ok(of(result(0.05, 1)) <= 0.5);
-  assert.equal(of(result(0.9, 5)), 0.9);
+test("strength follows results, and is modest without them", () => {
+  const result = (raw, n, tier = "SO_HP", family = "cqww-cw") => Array.from({ length: n }, (_, i) => ({ family, year: 2026 - i % 4, tier, share: raw, raw, solo_best: 1, points: 0, multi: false }));
+  const of = (history, live = []) => strength(history && { home_qa: "NA1", live, history }, outlook(5e5));
+  assert.ok(of(undefined).overall < 0.05);
+  assert.ok(of(result(0.05, 1)).overall < 0.2);
+  assert.ok(of(result(0.9, 12)).overall > 0.7 && of(result(0.9, 12)).sd < of(result(0.9, 1)).sd);
+  assert.ok(of(result(0.4, 8, "SO_LP")).overall > of(result(0.4, 8)).overall);
+  const both = of([...result(0.6, 6), ...result(0.2, 6, "SO_HP", "cqww-ssb")]);
+  assert.ok(both.cw > 1 && both.ssb < 1);
+  assert.equal(of([], [{ event_id: "2026-9adx", raw: 1, solo_best: 2, low: true, multi: false }]).results, 1);
 });
 
 test("doubt about strength pulls lopsided odds back", () => {
@@ -75,13 +79,26 @@ test("doubt about strength pulls lopsided odds back", () => {
   assert.ok(soloOptions(input(), events[0]).every((o) => o.points <= 1000 && o.win >= 0 && o.win <= 1));
 });
 
-test("confidence falls when the answer depends on guesses", () => {
+test("confidence falls when the answer depends on what nobody knows", () => {
   const { plan } = advise(input());
-  const of = (target, doubt) => confidence({
-    me: undefined, events, plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), spread: 10, seed: 1, doubt,
-  }, [[new Float64Array(500).fill(target), 1]]);
+  const of = (target, doubt, lowDoubt = 0) => confidence({
+    me: undefined, events, plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), spread: 10, seed: 1, doubt, lowDoubt,
+    line: new Float64Array(500).fill(target),
+  });
   const close = of(1900, 0.45), steadier = of(1900, 0.05), hopeless = of(1e6, 0.45);
   assert.ok(close.percent < steadier.percent, JSON.stringify([close, steadier]));
   assert.ok(close.low < close.high);
   assert.deepEqual(hopeless, { low: 0, high: 0, percent: 95 });
+  const low = advise(input({ outlook: outlook(5e4) }));
+  assert.ok(low.advice.every((a) => a.category === "SO_LP"));
+  const powered = (lowDoubt) => simulatePlan({ me: undefined, events, plan: low.plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), spread: 10, seed: 1, lowDoubt, line: new Float64Array(500).fill(2600) }).odds;
+  assert.notEqual(powered(0), powered(0.8));
+});
+
+test("the strength for an even chance is where the odds cross half", () => {
+  const simulate = (plan) => simulatePlan({ me: undefined, events, plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), spread: 10, seed: 1, line: new Float64Array(400).fill(1700) }).odds;
+  const need = strengthNeeded(input(), simulate);
+  const at = (strengthSet) => simulate(advise(input({}, { strength: strengthSet })).plan);
+  assert.ok(need > 1 && at(need) >= 0.5 && at(need - 1) < 0.5, String(need));
+  assert.equal(strengthNeeded(input(), () => 0.4), null);
 });

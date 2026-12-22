@@ -9,7 +9,11 @@ export type PastResult = {
   /** Best solo score that year where they operated; only sent for the operator being advised. */
   solo_best?: number;
 };
-export type LiveResult = { event_id: string; callsign: string; points: number; multi: boolean; away: boolean };
+export type LiveResult = {
+  event_id: string; callsign: string; points: number; multi: boolean; away: boolean;
+  /** Only sent for the operator being advised. */
+  raw?: number; low?: boolean; solo_best?: number;
+};
 export type Contender = {
   call: string; home_qa: string; country: string; dxcc: string | null;
   live: LiveResult[]; history: PastResult[];
@@ -112,15 +116,25 @@ export type FieldRun = {
   sample: (Entry | null)[][];
 };
 
+/**
+ * What makes a rival's whole cycle differ from their record: some stop, some get busier or keener, some
+ * improve. Tuned on the 2015-2020 cycles and checked on 2021-2026.
+ */
+export type Dynamics = { quit: number; keen: number; form: number; push: number; tide: number; steady: number };
+export const RIVALS: Dynamics = { quit: 0.35, keen: 1.3, form: 0.6, push: 1.3, tide: 0.1, steady: 0.5 };
+
 type FieldInput = {
+  dynamics?: Dynamics;
   forecast: Forecast; events: SimEvent[]; benchmarks: Benchmarks; finished: Set<string>;
   effort: number; trials: number; seed: number;
 };
 
-export function simulateField({ forecast, events, benchmarks, finished, effort, trials, seed }: FieldInput): FieldRun {
+export function simulateField({ forecast, events, benchmarks, finished, effort, trials, seed, dynamics = RIVALS }: FieldInput): FieldRun {
   const { limits, slots } = forecast;
   const field = forecast.field.filter((c) => c.call !== forecast.call);
   const next = random(seed);
+  const shared = random(seed ^ 0x2c1b3c6d);
+  const tide = Float64Array.from({ length: trials }, () => dynamics.tide * normal(shared));
   const totals = field.map(() => new Float64Array(trials));
   const sample: (Entry | null)[][] = field.map(() => []);
 
@@ -135,21 +149,26 @@ export function simulateField({ forecast, events, benchmarks, finished, effort, 
       const family = familyOf(event.id);
       return {
         id: event.id,
-        chance: rival.history.length ? entryChance(rival.history, family, forecast.editions, effort) : 0,
+        chance: rival.history.length ? entryChance(rival.history, family, forecast.editions, effort * dynamics.push) : 0,
         same: weighted.filter((r) => r.family === family),
         value: values[family] ?? 1000,
       };
     });
+    // Someone who enters nearly everything rarely stops, and their form is well known.
+    const held = Object.values(forecast.editions).reduce((sum, years) => sum + years.length, 0);
+    const loose = (1 - Math.min(0.95, rival.history.length / Math.max(1, held))) ** dynamics.steady;
     for (let t = 0; t < trials; t++) {
       const entries = base.slice();
       const drawn = new Map<string, Entry>();
+      const mood = Math.exp(3 * tide[t] + dynamics.keen * loose * normal(shared)) * (shared() < dynamics.quit * loose ? 0.15 : 1);
+      const form = Math.exp(tide[t] + dynamics.form * loose * normal(shared));
       for (const event of ahead) {
-        if (next() >= event.chance) continue;
+        if (next() >= 1 - (1 - event.chance) ** mood) continue;
         const pool = event.same.length ? event.same : weighted;
         const past = pool[Math.floor(next() * pool.length)];
         // A result from another contest carries over as the same share of this one's value.
         const scale = event.same.length ? 1 : event.value / (values[past.family] ?? 1000);
-        const points = clamp(past.points * scale * (1 + 0.08 * normal(next)), 0, event.value * weightOf(past.tier));
+        const points = clamp(past.points * scale * form * (1 + 0.08 * normal(next)), 0, event.value * weightOf(past.tier));
         const entry = { points, multi: past.multi, away: past.away };
         entries.push(entry);
         if (t === 0) drawn.set(event.id, entry);
@@ -209,6 +228,10 @@ type PlanInput = {
   limits: Limits; finished: Set<string>; line: Float64Array; spread: number; seed: number; withPath?: boolean;
   /** How unsure we are of your strength overall (log scale). A wrong guess is wrong in every contest. */
   doubt?: number;
+  /** The same for how much of your score you keep on low power. */
+  lowDoubt?: number;
+  /** Share of your record made on low power. That part already shows what you keep. */
+  lowRecord?: number;
 };
 
 export function plannedPoints(entry: PlanEntry, eventId: string, benchmarks: Benchmarks, percent = entry.percent): number {
@@ -217,7 +240,7 @@ export function plannedPoints(entry: PlanEntry, eventId: string, benchmarks: Ben
 
 /** Play your plan against the line. The same seed gives the same luck, so plans compare fairly. */
 export function simulatePlan(input: PlanInput): Season {
-  const { me, events, plan, homeArea, benchmarks, limits, finished, line, spread, seed, withPath, doubt = 0 } = input;
+  const { me, events, plan, homeArea, benchmarks, limits, finished, line, spread, seed, withPath, doubt = 0, lowDoubt = 0, lowRecord = 0 } = input;
   const trials = line.length;
   const live = new Map((me?.live ?? []).map((r) => [r.event_id, r]));
   const area = homeArea.split("/")[0];
@@ -231,6 +254,7 @@ export function simulatePlan(input: PlanInput): Season {
       top: planned ? plannedPoints(entry, event.id, benchmarks, 100) : 0,
       percent: entry?.percent ?? 0,
       edge: entry?.edge,
+      low: Boolean(entry?.category.endsWith("LP")),
       multi: planned ? CATEGORIES[entry.category].multi : false,
       away: planned ? entry.area.split("/")[0] !== area : false,
     };
@@ -244,11 +268,12 @@ export function simulatePlan(input: PlanInput): Season {
   for (let t = 0; t < trials; t++) {
     const entries: Entry[] = [];
     const shift = doubt * normal(form);
+    const lowShift = lowDoubt * normal(form);
     const drawn = steps.map((step) => {
       const luck = normal(next); // Always drawn, so switching one event leaves the others' luck alone.
       if (step.actual) return step.actual;
       if (!step.planned) return null;
-      const share = step.edge ? Math.min(1, Math.exp(step.edge.mean + shift + step.edge.sd * luck)) : clamp(step.percent + luck * spread, 0, 100) / 100;
+      const share = step.edge ? Math.min(1, Math.exp(step.edge.mean + shift + lowShift * ((step.low ? 1 : 0) - lowRecord) + step.edge.sd * luck)) : clamp(step.percent + luck * spread, 0, 100) / 100;
       return { points: step.top * share, multi: step.multi, away: step.away };
     });
     drawn.forEach((entry, i) => {

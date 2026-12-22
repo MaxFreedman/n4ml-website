@@ -303,6 +303,10 @@ class History:
         # The best solo score in each area and year, to measure an operator against.
         best = {(r["area"], r["family"], r["year"]): json.loads(r["scores"]).get("SOA_HP", 0)
                 for r in self._all("SELECT * FROM maxima")} if call else {}
+        solo_live: dict[tuple, int] = defaultdict(int)
+        for e in (e for o in live["operators"] for e in o["all_events"] if call and not e["is_void"] and not e["is_multi_op"]):
+            key = (e["event_id"], e["qa"], e["sub_area"])
+            solo_live[key] = max(solo_live[key], e["raw_score"])
         people = {r["op"]: r for r in self._all(f"SELECT * FROM people WHERE op IN ({marks})", tuple(names))}
         field = []
         for op in names:
@@ -317,7 +321,9 @@ class History:
                 "dxcc": None if youth_race else limited_dxcc(op, op_home),
                 "country": entity.dxcc if entity else "",
                 "live": [{"event_id": e["event_id"], "callsign": e["callsign"], "points": e["wrtc_points"],
-                          "multi": e["is_multi_op"], "away": e["qa"] != op_home}
+                          "multi": e["is_multi_op"], "away": e["qa"] != op_home,
+                          **({"raw": e["raw_score"], "low": e["power"] != "HIGH",
+                              "solo_best": solo_live[(e["event_id"], e["qa"], e["sub_area"])]} if op == call else {})}
                          for e in (now["all_events"] if now else []) if not e["is_void"]],
                 "history": [{"family": r["family"], "year": r["year"], "callsign": r["callsign"], "tier": r["tier"],
                              "points": r["points"], "share": r["share"], "raw": r["raw_score"],

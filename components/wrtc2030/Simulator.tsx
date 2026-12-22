@@ -5,7 +5,7 @@ import { compact, number, percentText } from "./format";
 import MathNotes from "./MathNotes";
 import SeasonRace from "./SeasonRace";
 import { CategoryMap, ConfidenceTag, GamePlan, SolarCard } from "./AdvicePanels";
-import { advise, areaName, confidence, multiStrength, type Outlook, overallStrength, type Settings } from "./advisor";
+import { advise, areaName, confidence, multiStrength, type Outlook, type Settings, strength, strengthNeeded } from "./advisor";
 import {
   areaValue, Benchmarks, CATEGORIES, Category, eventLevers, familyOf, finishedEvents, Forecast, Plan, PlanEntry,
   plannedPoints, quantile, requiredPercent, simulateField, simulatePlan, SimEvent
@@ -120,13 +120,14 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const fieldInput = useMemo(() => ({ forecast, events, benchmarks, finished, effort: Number(effort) }),
     [forecast, events, benchmarks, finished, effort]);
   const field = useMemo(() => simulateField({ ...fieldInput, trials: TRIALS, seed: 2030 }), [fieldInput]);
-  const evidence = (me?.history.filter((r) => !r.multi).length ?? 0) + (me?.live.filter((r) => !r.multi).length ?? 0);
-  // A strength someone set, or one from many results, is worth more than a guess.
-  const doubt = settings.strength !== null || evidence >= 8 ? 0.2 : evidence >= 4 ? 0.3 : 0.45;
-  // The same race if rivals turn out busier, or only as busy as before.
-  const otherField = useMemo(() => simulateField({ ...fieldInput, effort: Number(effort) > 1 ? 1 : 1.7, trials: TRIALS, seed: 2030 }), [fieldInput, effort]);
+  const record = useMemo(() => strength(me, outlook), [me, outlook]);
+  const auto = Math.max(1, Math.round(record.overall * 100));
+  // Your own answer beats a forecast from your record. How far off people are about themselves is an assumption.
+  const doubt = settings.strength !== null ? 0.2 : record.sd;
+  const lowDoubt = outlook.model.power_spread;
+  const lowRecord = settings.strength !== null ? 0 : record.lowRecord;
   const input = (current: Plan) => ({
-    doubt,
+    doubt, lowDoubt, lowRecord,
     me, events, plan: current, homeArea: forecast.station_area, benchmarks, limits: forecast.limits,
     finished, line: field.line, spread: Number(spread), seed: 73,
   });
@@ -139,8 +140,8 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const calm = useSettled(adviceInput);
   const places = useMemo(() => areas.length < 2 ? [] : areas.map((area) => {
     const there = input(advise({ ...calm, settings: { ...calm.settings, area } }).plan);
-    return { area, odds: simulatePlan(there).odds, sure: confidence(there, [[field.line, 0.7], [otherField.line, 0.3]]).percent };
-  }), [calm, field, otherField]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { area, odds: simulatePlan(there).odds, sure: confidence(there).percent };
+  }), [calm, field]); // eslint-disable-line react-hooks/exhaustive-deps
   // What most people do: the same contests, assisted, with as much power as they have.
   const usualWay = useMemo(() => {
     const power = settings.lowPowerOnly ? "LP" : "HP";
@@ -155,7 +156,23 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const settled = useSettled(plan);
   /* eslint-disable react-hooks/exhaustive-deps -- input() only reads the values listed */
   const levers = useMemo(() => eventLevers(input(settled)), [settled, field, spread, doubt]);
-  const sure = useMemo(() => confidence(input(settled), [[field.line, 0.7], [otherField.line, 0.3]]), [settled, field, otherField, spread, doubt]);
+  const sure = useMemo(() => {
+    const now = input(settled);
+    return {
+      ...confidence(now),
+      knownStrength: confidence({ ...now, doubt: 0 }).percent,
+      knownPower: confidence({ ...now, lowDoubt: 0 }).percent,
+    };
+  }, [settled, field, spread, doubt]);
+  // The same odds once your record is longer, at the same strength.
+  const later = useMemo(() => {
+    if (settings.strength !== null) return [];
+    const { bins, sd } = outlook.model.strength;
+    return bins.slice(0, -1).flatMap((most, i) => most > record.results && sd[i + 1] < doubt
+      ? [{ results: most + 1, percent: confidence({ ...input(settled), doubt: sd[i + 1] }).percent }] : []);
+  }, [settled, field, spread, doubt, record]);
+  const target = useMemo(() => strengthNeeded(calm, (p) =>
+    simulatePlan({ ...input(p), line: field.line.subarray(0, 400), doubt: 0.2 }).odds), [calm, field]);
   const need = useMemo(() => [0.5, 0.9].map((target) => requiredPercent(input(settled), target)), [settled, field, spread]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
@@ -177,7 +194,6 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
     setSaved((s) => ({ ...s, byHand: { ...s.byHand, [id]: edited(id, plan[id], patch) } }));
   const changeAll = (patch: (entry: PlanEntry, id: string) => Partial<PlanEntry>) =>
     setSaved((s) => ({ ...s, byHand: Object.fromEntries(Object.entries(plan).map(([id, e]) => [id, edited(id, e, patch(e, id))])) }));
-  const auto = Math.round(overallStrength(me, Object.keys(forecast.editions), outlook, benchmarks) * 100);
   const bestPlace = [...places].sort((a, b) => b.odds - a.odds)[0];
   const herePlace = places.find((p) => p.area === settings.area);
   const place = forecast.slots === 1 ? "the place" : `one of the ${forecast.slots} places`;
@@ -195,9 +211,15 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
             {pinned && <> Your saved plan had {percentText(pinned.odds)}, at {pinned.sure}% confidence.</>}
           </p>
           <p className="sim-sure"><strong>{sure.percent}% confidence.</strong> {sure.high - sure.low < 0.01
-            ? "The answer stays the same when our guesses are off."
-            : <>If our guesses are off, your odds could be anywhere from {percentText(sure.low)} to {percentText(sure.high)}.</>}
-            {settings.strength === null && evidence < 8 && " Setting your own strength below narrows it."}</p>
+            ? "The answer stays the same across everything we can't know yet."
+            : <>Allowing for what we can&rsquo;t know yet, your odds are probably between {percentText(sure.low)} and {percentText(sure.high)}.</>}
+            {Math.max(sure.knownStrength, sure.knownPower) >= sure.percent + 5 && (sure.knownStrength >= sure.knownPower
+              ? ` Your strength is the biggest unknown. Pinning it down would give about ${sure.knownStrength}%.`
+              : ` The score you keep on low power is the biggest unknown. Entering the same contest once at each power level would help show it, for up to ${sure.knownPower}%.`)}</p>
+          <p>{target === null
+            ? "Even matching the area's best would leave you under an even chance."
+            : <>An even chance takes a strength of about <strong>{target}%</strong>.</>} {settings.strength === null
+            ? `Your record points to about ${auto}%.` : `You have set ${settings.strength}%.`}</p>
           {Object.keys(byHand).length === 0 && season.odds - usualWay >= 0.02 && (
             <p>Entering the same contests {settings.lowPowerOnly ? "assisted" : "assisted with high power"} would give you {percentText(usualWay)}. The category choices make the difference.</p>
           )}
@@ -243,14 +265,14 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           </div>
         </fieldset>
         <div>
-          <label htmlFor="sim-strength">Your best effort, next to the area&rsquo;s top high-power score</label>
+          <label htmlFor="sim-strength">Your strength: your high-power score as a share of the area&rsquo;s best</label>
           <span className="sim-slide">
-            <input id="sim-strength" type="range" min={5} max={110} value={settings.strength ?? auto} onChange={(e) => answer({ strength: Number(e.target.value) })} />
+            <input id="sim-strength" type="range" min={1} max={110} value={settings.strength ?? auto} onChange={(e) => answer({ strength: Number(e.target.value) })} />
             <output htmlFor="sim-strength">{settings.strength ?? auto}%</output>
           </span>
           <small>{settings.strength !== null
             ? <>Set by you. <button className="sim-link" onClick={() => answer({ strength: null })}>Use the estimate, {auto}%</button></>
-            : evidence >= 4 ? `Estimated from ${evidence} solo results.` : `Mostly a guess: only ${evidence} solo ${evidence === 1 ? "result" : "results"} to go on. Set this yourself.`}</small>
+            : `Forecast from ${record.results} solo ${record.results === 1 ? "result" : "results"} and any team results. Operators with a record like this usually land between ${Math.max(1, Math.round(record.overall * 100 * Math.exp(-1.28 * record.sd)))}% and ${Math.min(110, Math.round(record.overall * 100 * Math.exp(1.28 * record.sd)))}%. Set it yourself if you know better.`}</small>
         </div>
         {places.length > 0 && (
           <fieldset className="sim-places">
@@ -264,6 +286,21 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           </fieldset>
         )}
       </section>
+
+      {settings.strength === null && sure.percent < 90 && (
+        <section className="wrtc-card" aria-label="How to raise your confidence">
+          <h2>How to raise your confidence</h2>
+          <p className="wrtc-sub">A longer record makes your strength easier to predict. This is the same plan at the same strength, with more solo results on file.</p>
+          <ul className="sim-raise">
+            {[{ label: `Now, ${record.results} solo ${record.results === 1 ? "result" : "results"}`, percent: sure.percent },
+              ...later.map((l) => ({ label: `${l.results} solo results`, percent: l.percent })),
+              { label: "If your strength were known exactly", percent: sure.knownStrength }].map((row) => (
+              <li key={row.label}><span>{row.label}</span><i><b style={{ width: `${row.percent}%` }} /></i><strong>{row.percent}%</strong></li>
+            ))}
+          </ul>
+          <p className="wrtc-sub sim-foot">The quickest way is to set your strength above, if you know it. Compare a full effort of yours with the top high-power score in your area that year.</p>
+        </section>
+      )}
 
       <GamePlan confidence={sure.percent} advice={advice} plan={plan} limits={forecast.limits} edited={Object.keys(byHand).length > 0} />
 
@@ -400,12 +437,12 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           </table>
         </div>
         <p className="wrtc-sub sim-foot">
-          This is a model, not a prediction. The plan was tested on 2025 and 2026 results it had not seen. For an operator at half the area&rsquo;s top score it earned about 700 points a contest, against about 450 for assisted high power. Rivals repeat their past form here, soft categories fill up once others notice them, new contenders can&rsquo;t be foreseen, and your scores don&rsquo;t change theirs.
+          This is a model, not a prediction. Rival odds were checked against the winners of past cycles: on 2021 to 2026, rivals given about 28% took a place 24% of the time, and rivals given about half took one 57% of the time. Soft categories fill up once others notice them, new contenders can&rsquo;t be foreseen, and your scores don&rsquo;t change theirs.
           {forecast.race === "YOUTH" && " Youth rivals were flagged by contest sponsors or 3830 in the last two seasons; their ages on 20 December 2026 are not verified."}
         </p>
       </section>
 
-      <MathNotes outlook={outlook} benchmarks={benchmarks} area={settings.area} doubt={doubt} advice={advice.find((a) => advised[a.event.id].on && a.raw > 0)} />
+      <MathNotes outlook={outlook} benchmarks={benchmarks} area={settings.area} doubt={doubt} assumed={settings.strength !== null} advice={advice.find((a) => advised[a.event.id].on && a.raw > 0)} />
     </>
   );
 }

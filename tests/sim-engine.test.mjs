@@ -42,7 +42,7 @@ test("odds follow relative strength and are repeatable", () => {
   const middle = simulatePlan(input(field.line, 58));
   assert.ok(middle.odds > 0.05 && middle.odds < 0.95, String(middle.odds));
   assert.deepEqual(run(race([me, rival("A", 0.6), rival("B", 0.3)])).line, field.line);
-  assert.equal(field.rivals[0].places, 400);
+  assert.ok(field.rivals[0].places > 380); // Even a clear favourite sometimes sits a cycle out.
 });
 
 test("the line is the last place, and an empty race is open", () => {

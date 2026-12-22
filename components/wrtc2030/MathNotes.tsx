@@ -22,10 +22,13 @@ const SOURCES: [group: string, items: [name: string, url: string, use: string][]
   ]],
 ];
 
-export default function MathNotes({ outlook, benchmarks, area, advice, doubt }: {
-  outlook: Outlook; benchmarks: Benchmarks; area: string; advice: Advice | undefined; doubt: number;
+const RIVAL_ODDS = [["Under 5%", "1%", "1%"], ["5% to 20%", "10%", "8%"], ["20% to 40%", "28%", "24%"], ["40% to 60%", "49%", "57%"], ["60% to 80%", "68%", "77%"]];
+const SEASONS = [["30%", "7,480", "7,470"], ["50%", "8,174", "8,143"], ["70%", "8,474", "8,470"], ["90%", "8,734", "8,825"]];
+
+export default function MathNotes({ outlook, benchmarks, area, advice, doubt, assumed }: {
+  assumed: boolean; outlook: Outlook; benchmarks: Benchmarks; area: string; advice: Advice | undefined; doubt: number;
 }) {
-  const { power, error, solar } = outlook.model;
+  const { power, power_spread, strength, error, solar } = outlook.model;
   const region = area.startsWith("NA") ? "NA" : area.startsWith("EU") ? "EU" : "DX";
   const where = { NA: "North America", EU: "Europe", DX: "the rest of the world" }[region];
   const drop = (slope: number) => `${Math.round((1 - 0.9 ** slope) * 100)}%`;
@@ -47,8 +50,12 @@ export default function MathNotes({ outlook, benchmarks, area, advice, doubt }: 
       <h3>2. Estimate your score</h3>
       <p className="sim-formula">your score = your strength × area&rsquo;s top high-power score × power factor</p>
       <p>
-        Strength is near your best past form, the 70th percentile of your solo results, with the same contest and mode counting most. Two made-up results at 50% keep one odd score from deciding it.
-        Low power keeps about {percentText(power.cw)} of a high-power score on CW, {percentText(power.ssb)} on SSB and {percentText(power.mixed)} in mixed contests, and less as flux falls. That is a judgment based on operators who have entered both, who vary widely, so treat it as the weakest number here.
+        Strength is a forecast, not a guess. A regression on 30,867 past two-year cycles by 7,985 operators turns a record like yours into what such operators did next. It reads your best results, your recent ones, your team results and how many there are, then adjusts for whether you do better on CW or SSB.
+        The likely error is what operators after 2020 showed: a factor of about {Math.exp(strength.sd[1]).toFixed(1)} with one or two solo results, falling to {Math.exp(strength.sd[5]).toFixed(1)} with more than 20.
+      </p>
+      <p>
+        From {where}, low power keeps about {percentText(power[region].cw)} of a high-power score on CW, {percentText(power[region].ssb)} on SSB and {percentText(power[region].mixed)} in mixed contests. This comes from operators who changed power in the same contest and area within two years, with each year&rsquo;s conditions taken out.
+        Going down in power and going up gave matching answers. Operators differ by about {percentText(power_spread)} either way, and solar flux made little difference.
       </p>
 
       <h3>3. Turn it into WRTC points</h3>
@@ -61,30 +68,47 @@ export default function MathNotes({ outlook, benchmarks, area, advice, doubt }: 
 
       <h3>5. Play 1,000 seasons</h3>
       <p>
-        Rivals enter each contest about as often as they have since 2023 and repeat one of their own past results, give or take 8%. The last two years count double. Your scores vary by contest, plus a shared error of about {Math.round(doubt * 100)}% for how well your strength is known.
+        Rivals start from how often they have entered since 2023 and repeat one of their own past results. Some have a busier or quieter cycle, some step back, and form drifts from one cycle to the next. Those with few past results vary most. The size of each effect was tuned on the 2015 to 2020 cycles.
+        Your scores vary by contest, plus a shared error of about {Math.round(doubt * 100)}% on a log scale for how well your strength is known{assumed ? " (assumed, because you set it)" : ""}, and another for how much you keep on low power.
         Every season applies the real limits on counted events, multi-ops, outside areas and Team Leaders per country. Your odds are the share of seasons where you beat the last qualifying total.
       </p>
 
       <h3>6. Confidence</h3>
       <p className="sim-formula">confidence = 100% − width of the range your odds could fall in</p>
       <p>
-        The odds are worked out again with your strength off by about {Math.round(doubt * 120)}%, the low-power estimate off by about 25%, and rivals entering more or fewer contests, in every combination. The range covers the middle 80% of those answers.
-        If they range from 20% to 60%, confidence is 60%. It is one number for the whole simulation, kept between 5% and 95%. It says how steady the odds are, not how likely you are to win, and it can&rsquo;t cover surprises such as new rivals.
+        The odds are worked out again for 25 combinations of your strength and your low-power score, spread across the errors measured above. The range covers the middle 80% of those answers.
+        If they run from 20% to 60%, confidence is 60%. A record made on low power already shows what you keep, so it adds no extra doubt to low-power plans. Confidence is one number for the whole simulation, kept between 5% and 95%. It says how steady the odds are, not how likely you are to win.
       </p>
 
       <h3>Does it work?</h3>
-      <p>The model was refitted on results through 2024, then tested on 609 area contests from 2025 and 2026, using the measured solar flux. For an operator at half the area&rsquo;s top score:</p>
+      <p>Each part was graded on years it had not been fitted to.</p>
+      <h4>Rival odds, 2021 to 2026</h4>
+      <p>Five overlapping two-year cycles in all 29 areas. A perfect model would match the two right-hand columns.</p>
       <table className="wrtc-table sim-test">
-        <thead><tr><th>Category choice</th><th className="wrtc-right">Average points</th></tr></thead>
+        <thead><tr><th>Rivals given about</th><th className="wrtc-right">Average odds</th><th className="wrtc-right">Took a place</th></tr></thead>
+        <tbody>{RIVAL_ODDS.map(([label, said, did]) => <tr key={label}><td>{label}</td><td className="wrtc-right">{said}</td><td className="wrtc-right">{did}</td></tr>)}</tbody>
+      </table>
+      <p>The total needed for a place fell inside the 80% range in 88% of cases, up from 51% before this tuning. One adjustment, letting consistent rivals vary less, was added after a first look at these results, so treat them as slightly flattering.</p>
+      <h4>Whole seasons, 2025 and 2026</h4>
+      <p>The planner chose 14 contests in each of 36 areas using results through 2024, plus the solar flux later measured. The plan was then scored against the real top scores.</p>
+      <table className="wrtc-table sim-test">
+        <thead><tr><th>Operator&rsquo;s strength</th><th className="wrtc-right">Forecast total</th><th className="wrtc-right">Actual total</th></tr></thead>
+        <tbody>{SEASONS.map(([label, said, did]) => <tr key={label}><td>{label}</td><td className="wrtc-right">{said}</td><td className="wrtc-right">{did}</td></tr>)}</tbody>
+      </table>
+      <h4>Category choice, 609 contests</h4>
+      <table className="wrtc-table sim-test">
+        <thead><tr><th>Average points at half the area&rsquo;s best</th><th className="wrtc-right">Points</th></tr></thead>
         <tbody>
           <tr><td>Always assisted, high power</td><td className="wrtc-right">454</td></tr>
           <tr><td>Always unassisted, high power</td><td className="wrtc-right">547</td></tr>
-          <tr><td><strong>This planner</strong></td><td className="wrtc-right"><strong>698</strong></td></tr>
-          <tr><td>Always unassisted, low power</td><td className="wrtc-right">705</td></tr>
-          <tr><td>Perfect hindsight</td><td className="wrtc-right">749</td></tr>
+          <tr><td><strong>This planner</strong></td><td className="wrtc-right"><strong>714</strong></td></tr>
+          <tr><td>Always unassisted, low power</td><td className="wrtc-right">723</td></tr>
+          <tr><td>Perfect hindsight</td><td className="wrtc-right">759</td></tr>
         </tbody>
       </table>
-      <p>At that strength, simply always running low power did as well. The planner matters more for stronger operators: near the top of an area, always running low power costs points, and the planner about matches unassisted high power. These figures depend on the low-power estimate in step 2.</p>
+      <p>At that strength, always running low power did as well. At 75% the planner led (778, against 774 for low power and 739 for high). At 95%, unassisted high power beat it, 875 to 853.</p>
+      <h4>What it can&rsquo;t tell you</h4>
+      <p>Past rivals were not chasing these rules. If many of them move to low power, those marks will rise and your odds will be lower than shown. Strength is measured on what people actually did, casual entries included, so a committed season may beat it.</p>
 
       <h3>Sources</h3>
       <div className="sim-sources">
