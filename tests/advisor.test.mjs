@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { advise, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength } from "../components/wrtc2030/advisor.ts";
+import { advise, confidence, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength } from "../components/wrtc2030/advisor.ts";
 import { simulatePlan } from "../components/wrtc2030/simEngine.ts";
 
 const model = JSON.parse(readFileSync(new URL("../services/wrtc2030/data/model.json", import.meta.url)));
@@ -73,4 +73,15 @@ test("doubt about strength pulls lopsided odds back", () => {
   const odds = (doubt) => simulatePlan({ me: undefined, events, plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), line, spread: 10, seed: 1, doubt }).odds;
   assert.ok(odds(0) > odds(0.6), `${odds(0)} ${odds(0.6)}`);
   assert.ok(soloOptions(input(), events[0]).every((o) => o.points <= 1000 && o.win >= 0 && o.win <= 1));
+});
+
+test("confidence falls when the answer depends on guesses", () => {
+  const { plan } = advise(input());
+  const of = (target, doubt) => confidence({
+    me: undefined, events, plan, homeArea: "NA1/W2", benchmarks, limits: input().limits, finished: new Set(), spread: 10, seed: 1, doubt,
+  }, [[new Float64Array(500).fill(target), 1]]);
+  const close = of(1900, 0.45), steadier = of(1900, 0.05), hopeless = of(1e6, 0.45);
+  assert.ok(close.percent < steadier.percent, JSON.stringify([close, steadier]));
+  assert.ok(close.low < close.high);
+  assert.deepEqual(hopeless, { low: 0, high: 0, percent: 95 });
 });

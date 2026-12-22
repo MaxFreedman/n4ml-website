@@ -1,6 +1,6 @@
 // Chooses contests and categories: forecasts each winning score, then finds where this operator earns most.
 import {
-  areaValue, CATEGORIES, clamp, familyOf,
+  areaValue, CATEGORIES, clamp, familyOf, simulatePlan,
   type Benchmarks, type Category, type Contender, type Edge, type Limits, type Plan, type SimEvent,
 } from "./simEngine.ts";
 
@@ -263,6 +263,29 @@ export function advise(input: Input): { advice: Advice[]; plan: Plan } {
     plan[a.event.id] = { on: chosen.has(a.event.id), percent: a.percent, category: a.category, area: settings.area, edge: a.edge };
   }
   return { advice, plan };
+}
+
+export type Confidence = { percent: number; low: number; high: number };
+
+/**
+ * How far the odds hold up when the model's guesses are wrong. Replays the plan with your strength, the
+ * low-power penalty and rivals' activity each off by a plausible amount. Confidence is 100% minus the
+ * width of the range that covers the middle 80% of those answers.
+ */
+export function confidence(input: Omit<Parameters<typeof simulatePlan>[0], "line">, lines: [line: Float64Array, weight: number][]): Confidence {
+  const odds: [number, number][] = [];
+  const steps: [number, number][] = [[-1, 0.25], [0, 0.5], [1, 0.25]];
+  for (const [strengthStep, w1] of steps) for (const [powerStep, w2] of steps) {
+    const plan = Object.fromEntries(Object.entries(input.plan).map(([id, entry]) => {
+      const shift = strengthStep * (input.doubt ?? 0) * 1.2 + (isLow(entry.category) ? powerStep * 0.25 : 0);
+      return [id, entry.edge
+        ? { ...entry, edge: { ...entry.edge, mean: entry.edge.mean + shift } }
+        : { ...entry, percent: clamp(entry.percent * Math.exp(shift), 0, 100) }];
+    }));
+    for (const [line, w3] of lines) odds.push([simulatePlan({ ...input, plan, line, doubt: 0, withPath: false }).odds, w1 * w2 * w3]);
+  }
+  const low = weightedQuantile(odds, 0.1), high = weightedQuantile(odds, 0.9);
+  return { low, high, percent: Math.round(clamp(1 - (high - low), 0.05, 0.95) * 100) };
 }
 
 /** Each category's winning score next to the best high-power one, here and in the region as a whole. */

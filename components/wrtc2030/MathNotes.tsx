@@ -65,6 +65,13 @@ export default function MathNotes({ outlook, benchmarks, area, advice, doubt }: 
         Every season applies the real limits on counted events, multi-ops, outside areas and Team Leaders per country. Your odds are the share of seasons where you beat the last qualifying total.
       </p>
 
+      <h3>6. Confidence</h3>
+      <p className="sim-formula">confidence = 100% − width of the range your odds could fall in</p>
+      <p>
+        The odds are worked out again with your strength off by about {Math.round(doubt * 120)}%, the low-power estimate off by about 25%, and rivals entering more or fewer contests, in every combination. The range covers the middle 80% of those answers.
+        If they range from 20% to 60%, confidence is 60%. It is one number for the whole simulation, kept between 5% and 95%. It says how steady the odds are, not how likely you are to win, and it can&rsquo;t cover surprises such as new rivals.
+      </p>
+
       <h3>Does it work?</h3>
       <p>The model was refitted on results through 2024, then tested on 609 area contests from 2025 and 2026, using the measured solar flux. For an operator at half the area&rsquo;s top score:</p>
       <table className="wrtc-table sim-test">

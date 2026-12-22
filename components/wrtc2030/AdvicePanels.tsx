@@ -6,13 +6,18 @@ import { CATEGORIES, familyOf, type Limits, type Plan, type SimEvent } from "./s
 
 const when = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 
-export function GamePlan({ advice, plan, limits, edited }: { advice: Advice[]; plan: Plan; limits: Limits; edited: boolean }) {
+/** Shown beside every simulated result. */
+export const ConfidenceTag = ({ percent }: { percent: number }) => (
+  <span className="sim-tag" title="How well the odds hold up if the model’s guesses are off. See the math below.">{percent}% confidence</span>
+);
+
+export function GamePlan({ advice, plan, limits, edited, confidence }: { confidence: number; advice: Advice[]; plan: Plan; limits: Limits; edited: boolean }) {
   const chosen = advice.filter((a) => plan[a.event.id].on);
   const skipped = advice.filter((a) => !plan[a.event.id].on);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <section className="wrtc-card">
-      <h2>Your game plan</h2>
+      <h2>Your game plan <ConfidenceTag percent={confidence} /></h2>
       <p className="wrtc-sub">
         {chosen.length} contests, each in the category that should earn you the most. Your best {limits.best} will count.
         {edited && " You have changed some of these by hand."}

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
+import { ConfidenceTag } from "./AdvicePanels";
 import { cumulative, Entry, FieldRun, pastSeason, simulateField, simulatePlan } from "./simEngine";
 
 const ROWS = 12;
 
-export default function SeasonRace({ fieldInput, planInput }: {
+export default function SeasonRace({ fieldInput, planInput, confidence }: {
+  confidence: number;
   fieldInput: Omit<Parameters<typeof simulateField>[0], "trials" | "seed">;
   planInput: Parameters<typeof simulatePlan>[0];
 }) {
@@ -58,7 +60,7 @@ export default function SeasonRace({ fieldInput, planInput }: {
 
   return (
     <section className="wrtc-card">
-      <h2>Watch a season unfold</h2>
+      <h2>Watch a season unfold {mode === "future" && <ConfidenceTag percent={confidence} />}</h2>
       <p className="wrtc-sub">{mode === "future"
         ? "One randomly simulated season with your current plan. Roll again for a different one."
         : `What really happened: the last ${steps.length} official results, scored by the 2030 rules.`}</p>

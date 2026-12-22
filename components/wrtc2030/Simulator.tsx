@@ -4,8 +4,8 @@ import { DistributionChart, SeasonPath } from "./SimCharts";
 import { compact, number, percentText } from "./format";
 import MathNotes from "./MathNotes";
 import SeasonRace from "./SeasonRace";
-import { CategoryMap, GamePlan, SolarCard } from "./AdvicePanels";
-import { advise, areaName, multiStrength, type Outlook, overallStrength, type Settings } from "./advisor";
+import { CategoryMap, ConfidenceTag, GamePlan, SolarCard } from "./AdvicePanels";
+import { advise, areaName, confidence, multiStrength, type Outlook, overallStrength, type Settings } from "./advisor";
 import {
   areaValue, Benchmarks, CATEGORIES, Category, eventLevers, familyOf, finishedEvents, Forecast, Plan, PlanEntry,
   plannedPoints, quantile, requiredPercent, simulateField, simulatePlan, SimEvent
@@ -106,7 +106,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const { settings, byHand } = saved;
   const [effort, setEffort] = useState("1");
   const [spread, setSpread] = useState("10");
-  const [pinned, setPinned] = useState<{ odds: number; median: number } | null>(null);
+  const [pinned, setPinned] = useState<{ odds: number; median: number; sure: number } | null>(null);
 
   useEffect(() => {
     try {
@@ -123,6 +123,8 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const evidence = (me?.history.filter((r) => !r.multi).length ?? 0) + (me?.live.filter((r) => !r.multi).length ?? 0);
   // A strength someone set, or one from many results, is worth more than a guess.
   const doubt = settings.strength !== null || evidence >= 8 ? 0.2 : evidence >= 4 ? 0.3 : 0.45;
+  // The same race if rivals turn out busier, or only as busy as before.
+  const otherField = useMemo(() => simulateField({ ...fieldInput, effort: Number(effort) > 1 ? 1 : 1.7, trials: TRIALS, seed: 2030 }), [fieldInput, effort]);
   const input = (current: Plan) => ({
     doubt,
     me, events, plan: current, homeArea: forecast.station_area, benchmarks, limits: forecast.limits,
@@ -134,9 +136,11 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const { advice, plan: advised } = useMemo(() => advise(adviceInput), [adviceInput]);
   const plan = useMemo<Plan>(() => ({ ...advised, ...byHand }), [advised, byHand]);
   const areas = Object.keys(outlook.tops);
-  const places = useMemo(() => areas.length < 2 ? [] : areas.map((area) => ({
-    area, odds: simulatePlan({ ...input(advise({ ...adviceInput, settings: { ...settings, area } }).plan) }).odds,
-  })), [adviceInput, field]); // eslint-disable-line react-hooks/exhaustive-deps
+  const calm = useSettled(adviceInput);
+  const places = useMemo(() => areas.length < 2 ? [] : areas.map((area) => {
+    const there = input(advise({ ...calm, settings: { ...calm.settings, area } }).plan);
+    return { area, odds: simulatePlan(there).odds, sure: confidence(there, [[field.line, 0.7], [otherField.line, 0.3]]).percent };
+  }), [calm, field, otherField]); // eslint-disable-line react-hooks/exhaustive-deps
   // What most people do: the same contests, assisted, with as much power as they have.
   const usualWay = useMemo(() => {
     const power = settings.lowPowerOnly ? "LP" : "HP";
@@ -151,6 +155,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const settled = useSettled(plan);
   /* eslint-disable react-hooks/exhaustive-deps -- input() only reads the values listed */
   const levers = useMemo(() => eventLevers(input(settled)), [settled, field, spread, doubt]);
+  const sure = useMemo(() => confidence(input(settled), [[field.line, 0.7], [otherField.line, 0.3]]), [settled, field, otherField, spread, doubt]);
   const need = useMemo(() => [0.5, 0.9].map((target) => requiredPercent(input(settled), target)), [settled, field, spread]);
   /* eslint-enable react-hooks/exhaustive-deps */
 
@@ -187,13 +192,17 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           <p className="sim-big" aria-live="polite">{percentText(season.odds)}</p>
           <p className="sim-lead">
             chance of taking {place} if you follow the plan below.
-            {pinned && <> Your saved plan had {percentText(pinned.odds)}.</>}
+            {pinned && <> Your saved plan had {percentText(pinned.odds)}, at {pinned.sure}% confidence.</>}
           </p>
+          <p className="sim-sure"><strong>{sure.percent}% confidence.</strong> {sure.high - sure.low < 0.01
+            ? "The answer stays the same when our guesses are off."
+            : <>If our guesses are off, your odds could be anywhere from {percentText(sure.low)} to {percentText(sure.high)}.</>}
+            {settings.strength === null && evidence < 8 && " Setting your own strength below narrows it."}</p>
           {Object.keys(byHand).length === 0 && season.odds - usualWay >= 0.02 && (
             <p>Entering the same contests {settings.lowPowerOnly ? "assisted" : "assisted with high power"} would give you {percentText(usualWay)}. The category choices make the difference.</p>
           )}
           {season.odds < 0.5 && settings.contests < 24 && <p>Spare contests raise your odds, because weak results drop out. Try &ldquo;All of them&rdquo; below.</p>}
-          <button className="wrtc-btn" onClick={() => setPinned({ odds: season.odds, median })}>Save this plan to compare</button>
+          <button className="wrtc-btn" onClick={() => setPinned({ odds: season.odds, median, sure: sure.percent })}>Save this plan to compare</button>
         </div>
         <div className="sim-dots" role="img" aria-label={`${seasons} of 100 simulated seasons win a place`}>
           {Array.from({ length: 100 }, (_, i) => <i key={i} className={i < seasons ? "won" : ""} />)}
@@ -247,7 +256,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           <fieldset className="sim-places">
             <legend>Where you operate</legend>
             <div className="sim-switch">
-              {places.map((p) => <button key={p.area} aria-pressed={p.area === settings.area} onClick={() => answer({ area: p.area })}>{areaName(p.area)}, {percentText(p.odds)}</button>)}
+              {places.map((p) => <button key={p.area} aria-pressed={p.area === settings.area} onClick={() => answer({ area: p.area })}>{areaName(p.area)}, {percentText(p.odds)}<small>{p.sure}% confidence</small></button>)}
             </div>
             <small>{bestPlace && herePlace && bestPlace.odds - herePlace.odds >= 0.05
               ? `Your odds look better from ${areaName(bestPlace.area)}, if you can match the same share of its top scores.`
@@ -256,7 +265,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
         )}
       </section>
 
-      <GamePlan advice={advice} plan={plan} limits={forecast.limits} edited={Object.keys(byHand).length > 0} />
+      <GamePlan confidence={sure.percent} advice={advice} plan={plan} limits={forecast.limits} edited={Object.keys(byHand).length > 0} />
 
       <div className="sim-pair">
         <CategoryMap outlook={outlook} area={settings.area} events={remaining} />
@@ -265,12 +274,12 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
 
       <div className="sim-pair">
         <section className="wrtc-card">
-          <h2>Your season, event by event</h2>
+          <h2>Your season, event by event <ConfidenceTag percent={sure.percent} /></h2>
           <p className="wrtc-sub">Running total with the 80% range. Dots are scores already in.</p>
           <SeasonPath events={events} path={season.path} line={lineMid} live={me?.live ?? []} best={forecast.limits.best} />
         </section>
         <section className="wrtc-card">
-          <h2>Where you land against the line</h2>
+          <h2>Where you land against the line <ConfidenceTag percent={sure.percent} /></h2>
           <p className="wrtc-sub">Final totals across all simulated seasons. You win a place when yours is higher.</p>
           <DistributionChart mine={season.totals} line={field.line} />
         </section>
@@ -368,10 +377,10 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
         <p className="wrtc-sub sim-foot">Only your best {forecast.limits.best} events count, with up to {forecast.limits.multi} multi-op and {forecast.limits.away} from outside your home area.</p>
       </details>
 
-      <SeasonRace fieldInput={fieldInput} planInput={input(plan)} />
+      <SeasonRace confidence={sure.percent} fieldInput={fieldInput} planInput={input(plan)} />
 
       <section className="wrtc-card">
-        <h2>Who you&rsquo;re up against</h2>
+        <h2>Who you&rsquo;re up against <ConfidenceTag percent={sure.percent} /></h2>
         <p className="wrtc-sub">Chance each rival takes a place if you don&rsquo;t, based on their results since 2023.</p>
         <div className="wrtc-table-wrap">
           <table className="wrtc-table">
