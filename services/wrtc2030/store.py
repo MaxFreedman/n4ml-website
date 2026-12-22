@@ -25,7 +25,7 @@ CREATE TABLE IF NOT EXISTS scores (
     event_id TEXT NOT NULL,
     source TEXT NOT NULL,              -- 'raw_3830' | 'final_sponsor' | 'manual'
     callsign TEXT NOT NULL,
-    operator_call TEXT NOT NULL,       -- primary operator/TL callsign for grouping
+    operator_call TEXT NOT NULL,       -- credited operator(s), space-separated for multi-op
     qa TEXT NOT NULL,                  -- Qualification Area code (e.g., NA1, EU4)
     sub_area TEXT NOT NULL DEFAULT '', -- optional sub-area code for normalization
     home_qa TEXT NOT NULL DEFAULT '',  -- operator's declared home QA if known
@@ -60,7 +60,8 @@ CREATE TABLE IF NOT EXISTS youth_roster (
 
 CREATE TABLE IF NOT EXISTS station_locations (
     url TEXT PRIMARY KEY,
-    qth TEXT NOT NULL
+    qth TEXT NOT NULL,
+    operators TEXT                     -- NULL until read from the submission page
 );
 
 CREATE TABLE IF NOT EXISTS fetch_runs (
@@ -98,6 +99,8 @@ class WrtcStore:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA foreign_keys=ON;")
             self._conn.executescript(SCHEMA)
+            if "operators" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(station_locations)")}:
+                self._conn.execute("ALTER TABLE station_locations ADD COLUMN operators TEXT")
             self._conn.commit()
 
     def close(self) -> None:
@@ -355,10 +358,12 @@ class WrtcStore:
             cur = self._conn.execute("SELECT * FROM operator_overrides")
             return {r["callsign"]: dict(r) for r in cur.fetchall()}
 
-    def station_locations(self) -> dict[str, str]:
+    def station_locations(self) -> dict[str, tuple[str, str | None]]:
+        """Submission URL -> (reported QTH, operators or None if not read yet)."""
         with self._lock:
-            return dict(self._conn.execute("SELECT url, qth FROM station_locations"))
+            return {r["url"]: (r["qth"], r["operators"])
+                    for r in self._conn.execute("SELECT url, qth, operators FROM station_locations")}
 
-    def save_location(self, url: str, qth: str) -> None:
+    def save_location(self, url: str, qth: str, operators: str = "") -> None:
         with self._lock, self._conn:
-            self._conn.execute("INSERT OR REPLACE INTO station_locations VALUES (?, ?)", (url, qth))
+            self._conn.execute("INSERT OR REPLACE INTO station_locations VALUES (?, ?, ?)", (url, qth, operators))

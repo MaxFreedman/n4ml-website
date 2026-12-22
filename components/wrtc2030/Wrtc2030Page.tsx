@@ -46,6 +46,7 @@ type EventScore = {
   weighting_factor: number;
   is_multi_op: boolean;
   is_out_of_area: boolean;
+  is_void: boolean;
 };
 
 type OperatorStanding = {
@@ -61,6 +62,7 @@ type OperatorStanding = {
   youth_name: string;
   birth_year: number | null;
   standard_qualifier: boolean;
+  dxcc_limited: boolean;
   youth_qualifier: boolean;
   youth_rank?: number;
   youth_gap_to_cutoff?: number;
@@ -280,7 +282,7 @@ export default function Wrtc2030Page() {
 
   // Simulator state
   const [simCall, setSimCall] = useState("");
-  const [simQa, setSimQa] = useState("NA4");
+  const [simQa, setSimQa] = useState("");
   const [projections, setProjections] = useState<ProjectedEvent[]>([]);
   const [simResult, setSimResult] = useState<SimulationResult | null>(null);
   const [simulating, setSimulating] = useState(false);
@@ -340,7 +342,6 @@ export default function Wrtc2030Page() {
         setStandings(data);
         if (data.operators.length) {
           setSimCall((prev) => prev || data.operators[0].operator_call);
-          setSimQa((prev) => prev || data.operators[0].home_qa);
         }
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load standings");
@@ -378,7 +379,7 @@ export default function Wrtc2030Page() {
         source: sourceFilter,
         projected_events: projections.map((p) => ({
           event_id: p.event_id,
-          qa: p.qa || simQa,
+          qa: p.qa || simQa || undefined,
           power: p.power,
           is_assisted: p.is_assisted,
           is_multi_op: p.is_multi_op,
@@ -407,7 +408,7 @@ export default function Wrtc2030Page() {
       ...prev,
       {
         event_id: nextEvent.id,
-        qa: simQa,
+        qa: "",
         power: "HIGH",
         is_assisted: false,
         is_multi_op: false,
@@ -626,6 +627,12 @@ export default function Wrtc2030Page() {
               <p className="wrtc-sub">
                 Normalized scores prefer sponsor final results over manual imports and 3830 raw claimed scores when &ldquo;Best available&rdquo; is selected.
               </p>
+              {rules.notes && (
+                <details className="wrtc-sub">
+                  <summary>How these standings follow the selection rules</summary>
+                  <ul>{rules.notes.map((note) => <li key={note}>{note}</li>)}</ul>
+                </details>
+              )}
               <div className="wrtc-controls wrtc-filters">
                 <label>
                   Qualification Area
@@ -636,6 +643,7 @@ export default function Wrtc2030Page() {
                         {a.code} — {a.name} ({a.slots} slot{a.slots === 1 ? "" : "s"})
                       </option>
                     ))}
+                    <option value="UNKNOWN">Location not reported</option>
                   </select>
                 </label>
                 <label>
@@ -685,7 +693,7 @@ export default function Wrtc2030Page() {
                     {standings.operators.map((op) => (
                       <tr key={op.operator_call}>
                         <td className="wrtc-mono">{op.home_qa}</td>
-                        <td className="wrtc-mono">#{op.qa_rank ?? "—"}</td>
+                        <td className="wrtc-mono">{op.qa_rank ? `#${op.qa_rank}` : "—"}</td>
                         <td className="wrtc-mono">
                           <strong>{op.operator_call}</strong>
                           {op.all_events.filter((entry) => entry.source === "raw_3830" &&
@@ -694,6 +702,8 @@ export default function Wrtc2030Page() {
                               <a href={entry.source_url} target="_blank" rel="noreferrer" title={entry.event_name}>
                                 {entry.callsign} · {entry.raw_score.toLocaleString()}
                               </a>
+                              {entry.is_void && " (void: listed in more than one entry)"}
+                              {entry.qa === "UNKNOWN" && " (location not reported)"}
                             </div>
                           ))}
                         </td>
@@ -707,6 +717,9 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-right wrtc-mono">{op.is_youth ? op.youth_total_points.toFixed(1) : "—"}</td>
                         <td>
                           {op.standard_qualifier && <span className="wrtc-badge wrtc-badge-std">QA Qualifier</span>}{" "}
+                          {op.dxcc_limited && (
+                            <span className="wrtc-badge wrtc-badge-youth-cand" title="Two higher-scoring operators from the same DXCC entity already hold places">DXCC limit</span>
+                          )}{" "}
                           {op.youth_qualifier && <span className="wrtc-badge wrtc-badge-youth">Youth Qualifier</span>}{" "}
                           {op.is_youth && !op.standard_qualifier && !op.youth_qualifier && (
                             <span className="wrtc-badge wrtc-badge-youth-cand">Youth #{op.youth_rank}</span>
@@ -717,7 +730,7 @@ export default function Wrtc2030Page() {
                             className="wrtc-btn"
                             onClick={() => {
                               setSimCall(op.operator_call);
-                              setSimQa(op.home_qa);
+                              setSimQa(op.home_qa === "UNKNOWN" ? "" : op.home_qa);
                               setTab("simulator");
                             }}
                           >
@@ -758,6 +771,7 @@ export default function Wrtc2030Page() {
                 <label>
                   Home QA
                   <select value={simQa} onChange={(e) => setSimQa(e.target.value)}>
+                    <option value="">Auto (from scores or callsign)</option>
                     {rules.qualification_areas.map((a) => (
                       <option key={a.code} value={a.code}>{a.code} — {a.name}</option>
                     ))}

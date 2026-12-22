@@ -26,7 +26,7 @@ QUALIFICATION_AREAS: list[dict[str, Any]] = [
     {"code": "NA7", "name": "US Great Lakes East (W8: MI, OH, WV)", "slots": 1, "sub_areas": []},
     {"code": "NA8", "name": "US Midwest (W9: WI, IL, IN)", "slots": 1, "sub_areas": []},
     {"code": "NA9", "name": "US Plains (W0: ND, SD, MN, NE, IA, CO, KS, MO)", "slots": 1, "sub_areas": []},
-    {"code": "NA10", "name": "Canada, Alaska & FP (VE, KL7, FP)", "slots": 3, "sub_areas": ["EAST", "WEST"]},
+    {"code": "NA10", "name": "Canada, Alaska & FP (VE, KL7, FP)", "slots": 3, "sub_areas": ["EAST", "WEST", "ALASKA"]},
     {"code": "NA11", "name": "CQ Zones 6-8 & VP9", "slots": 1, "sub_areas": []},
     {"code": "AS1", "name": "CQ Zones 17, 18, 23 (ex BY) + UA9 Zone 16", "slots": 1, "sub_areas": []},
     {"code": "AS2", "name": "Asia Zone 20 & Zone 21", "slots": 1, "sub_areas": []},
@@ -39,33 +39,29 @@ QUALIFICATION_AREAS: list[dict[str, Any]] = [
     {"code": "OC2", "name": "CQ Zones 29, 30, 32", "slots": 1, "sub_areas": []},
 ]
 
-W_VE_QAS = {"NA1", "NA2", "NA3", "NA4", "NA5", "NA6", "NA7", "NA8", "NA9", "NA10"}
-ASIA_QAS = {"AS1", "AS2", "AS3", "AS4"}
-WAE_EU_QAS = {"EU1", "EU2", "EU3", "EU4", "EU5", "EU6", "EU7", "EU8", "EU9"}
-
 EVENTS: list[dict[str, Any]] = [
     {"id": "2026-9adx", "name": "9A DX Contest (Mixed) 2026", "short_name": "9A DX 26", "date": "2026-12-19", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "https://www.3830scores.com/currecscores.php?arg=Rv7J0izV7nnneU", "source_sponsor_url": "https://9adx-contest.com/index.php"},
-    {"id": "2027-arrl-cw", "name": "ARRL International DX CW 2027", "short_name": "ARRL CW 27", "date": "2027-02-20", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
-    {"id": "2027-arrl-ssb", "name": "ARRL International DX SSB 2027", "short_name": "ARRL SSB 27", "date": "2027-03-06", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
+    {"id": "2027-arrl-cw", "name": "ARRL International DX CW 2027", "short_name": "ARRL CW 27", "date": "2027-02-20", "max_points": 800, "primary_region": "W/VE", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
+    {"id": "2027-arrl-ssb", "name": "ARRL International DX SSB 2027", "short_name": "ARRL SSB 27", "date": "2027-03-06", "max_points": 800, "primary_region": "W/VE", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
     {"id": "2027-wpx-ssb", "name": "CQ WW WPX SSB 2027", "short_name": "WPX SSB 27", "date": "2027-03-27", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scoresph.htm"},
     {"id": "2027-wpx-cw", "name": "CQ WW WPX CW 2027", "short_name": "WPX CW 27", "date": "2027-05-29", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scorescw.htm"},
-    {"id": "2027-aa-cw", "name": "All Asian DX CW 2027", "short_name": "AA CW 27", "date": "2027-06-19", "max_points": 800, "regional_points": {q: 900 for q in ASIA_QAS}, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
-    {"id": "2027-iaru-hf", "name": "IARU HF World Championship 2027", "short_name": "IARU HF 27", "date": "2027-07-10", "max_points": 1000, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=iaruhf"},
-    {"id": "2027-wae-cw", "name": "WAE DX CW 2027", "short_name": "WAE CW 27", "date": "2027-08-14", "max_points": 800, "regional_points": {q: 900 for q in WAE_EU_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waecwlog/arch_res.cgi?form=referat&lang=en"},
-    {"id": "2027-aa-ssb", "name": "All Asian DX SSB 2027", "short_name": "AA SSB 27", "date": "2027-09-04", "max_points": 800, "regional_points": {q: 900 for q in ASIA_QAS}, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
-    {"id": "2027-wae-ssb", "name": "WAE DX SSB 2027", "short_name": "WAE SSB 27", "date": "2027-09-11", "max_points": 800, "regional_points": {q: 900 for q in WAE_EU_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waessblog/arch_res.cgi?form=referat&lang=en"},
+    {"id": "2027-aa-cw", "name": "All Asian DX CW 2027", "short_name": "AA CW 27", "date": "2027-06-19", "max_points": 800, "primary_region": "AS", "primary_points": 900, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
+    {"id": "2027-iaru-hf", "name": "IARU HF World Championship 2027", "short_name": "IARU HF 27", "date": "2027-07-10", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=iaruhf"},
+    {"id": "2027-wae-cw", "name": "WAE DX CW 2027", "short_name": "WAE CW 27", "date": "2027-08-14", "max_points": 800, "primary_region": "EU", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waecwlog/arch_res.cgi?form=referat&lang=en"},
+    {"id": "2027-aa-ssb", "name": "All Asian DX SSB 2027", "short_name": "AA SSB 27", "date": "2027-09-04", "max_points": 800, "primary_region": "AS", "primary_points": 900, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
+    {"id": "2027-wae-ssb", "name": "WAE DX SSB 2027", "short_name": "WAE SSB 27", "date": "2027-09-11", "max_points": 800, "primary_region": "EU", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waessblog/arch_res.cgi?form=referat&lang=en"},
     {"id": "2027-cqww-ssb", "name": "CQ WW DX SSB 2027", "short_name": "CQWW SSB 27", "date": "2027-10-30", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqww.com/scoresph.htm"},
     {"id": "2027-cqww-cw", "name": "CQ WW DX CW 2027", "short_name": "CQWW CW 27", "date": "2027-11-27", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqww.com/scorescw.htm"},
     {"id": "2027-9adx", "name": "9A DX Contest (Mixed) 2027", "short_name": "9A DX 27", "date": "2027-12-18", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://9adx-contest.com/index.php"},
-    {"id": "2028-arrl-cw", "name": "ARRL International DX CW 2028", "short_name": "ARRL CW 28", "date": "2028-02-19", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
-    {"id": "2028-arrl-ssb", "name": "ARRL International DX SSB 2028", "short_name": "ARRL SSB 28", "date": "2028-03-04", "max_points": 800, "regional_points": {q: 900 for q in W_VE_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
+    {"id": "2028-arrl-cw", "name": "ARRL International DX CW 2028", "short_name": "ARRL CW 28", "date": "2028-02-19", "max_points": 800, "primary_region": "W/VE", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxcw"},
+    {"id": "2028-arrl-ssb", "name": "ARRL International DX SSB 2028", "short_name": "ARRL SSB 28", "date": "2028-03-04", "max_points": 800, "primary_region": "W/VE", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=dxph"},
     {"id": "2028-wpx-ssb", "name": "CQ WW WPX SSB 2028", "short_name": "WPX SSB 28", "date": "2028-03-25", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scoresph.htm"},
     {"id": "2028-wpx-cw", "name": "CQ WW WPX CW 2028", "short_name": "WPX CW 28", "date": "2028-05-27", "max_points": 950, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqwpx.com/scorescw.htm"},
-    {"id": "2028-aa-cw", "name": "All Asian DX CW 2028", "short_name": "AA CW 28", "date": "2028-06-17", "max_points": 800, "regional_points": {q: 900 for q in ASIA_QAS}, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
-    {"id": "2028-iaru-hf", "name": "IARU HF World Championship 2028", "short_name": "IARU HF 28", "date": "2028-07-08", "max_points": 1000, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=iaruhf"},
-    {"id": "2028-wae-cw", "name": "WAE DX CW 2028", "short_name": "WAE CW 28", "date": "2028-08-12", "max_points": 800, "regional_points": {q: 900 for q in WAE_EU_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waecwlog/arch_res.cgi?form=referat&lang=en"},
-    {"id": "2028-aa-ssb", "name": "All Asian DX SSB 2028", "short_name": "AA SSB 28", "date": "2028-09-02", "max_points": 800, "regional_points": {q: 900 for q in ASIA_QAS}, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
-    {"id": "2028-wae-ssb", "name": "WAE DX SSB 2028", "short_name": "WAE SSB 28", "date": "2028-09-09", "max_points": 800, "regional_points": {q: 900 for q in WAE_EU_QAS}, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waessblog/arch_res.cgi?form=referat&lang=en"},
+    {"id": "2028-aa-cw", "name": "All Asian DX CW 2028", "short_name": "AA CW 28", "date": "2028-06-17", "max_points": 800, "primary_region": "AS", "primary_points": 900, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
+    {"id": "2028-iaru-hf", "name": "IARU HF World Championship 2028", "short_name": "IARU HF 28", "date": "2028-07-08", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://contests.arrl.org/scores.php?cn=iaruhf"},
+    {"id": "2028-wae-cw", "name": "WAE DX CW 2028", "short_name": "WAE CW 28", "date": "2028-08-12", "max_points": 800, "primary_region": "EU", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waecwlog/arch_res.cgi?form=referat&lang=en"},
+    {"id": "2028-aa-ssb", "name": "All Asian DX SSB 2028", "short_name": "AA SSB 28", "date": "2028-09-02", "max_points": 800, "primary_region": "AS", "primary_points": 900, "has_assisted_split": False, "source_3830_url": "", "source_sponsor_url": "https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx_results_eng.html"},
+    {"id": "2028-wae-ssb", "name": "WAE DX SSB 2028", "short_name": "WAE SSB 28", "date": "2028-09-09", "max_points": 800, "primary_region": "EU", "primary_points": 900, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://dxhf2.darc.de/~waessblog/arch_res.cgi?form=referat&lang=en"},
     {"id": "2028-cqww-ssb", "name": "CQ WW DX SSB 2028", "short_name": "CQWW SSB 28", "date": "2028-10-28", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqww.com/scoresph.htm"},
     {"id": "2028-cqww-cw", "name": "CQ WW DX CW 2028", "short_name": "CQWW CW 28", "date": "2028-11-25", "max_points": 1000, "has_assisted_split": True, "source_3830_url": "", "source_sponsor_url": "https://cqww.com/scorescw.htm"},
 ]
@@ -82,6 +78,7 @@ WRTC_2030_RULES: dict[str, Any] = {
     "youth_max_multi_op": 2,
     "youth_max_out_of_area": 4,
     "youth_slots": 3,
+    "dxcc_max_team_leaders": 2,
     "youth_min_birth_year": 2002,
     "youth_dob_cutoff": "2001-12-20",
     "weights": {
@@ -102,7 +99,12 @@ WRTC_2030_RULES: dict[str, Any] = {
     "events": EVENTS,
     "notes": [
         "Official WRTC points are computed from sponsor final results; 3830/raw scores are provisional.",
-        "Table 5 hierarchy: MM -> M2 -> MS -> SOA HP -> SO HP -> SOA LP -> SO LP (lower categories can raise denominators for higher categories).",
+        "The Maximum Event Score is the best score in the entrant's category or any lower one (Table 5) within the QA or Sub-Area.",
+        "At most two Team Leaders qualify per DXCC entity. The United States and Canada are exempt.",
+        "An operator listed in more than one entry in the same event earns nothing from that event (5.E).",
+        "Home QA is provisional: it follows the operator's own callsign and reported location until the organizers rule on residence (6.1).",
+        "Every listed operator of a multi-operator entry is credited here; officially only 4 (MS), 6 (M2) or 8 (MM) may claim it (5.C).",
+        "Not modelled: the 100 W country exemption (2.E) and approved Alternate Home QAs (6.1.F, 6.1.M).",
         "Youth applicants must be under 25 on Dec 20, 2026 (born after Dec 20, 2001).",
     ],
 }

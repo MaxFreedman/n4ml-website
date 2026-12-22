@@ -21,13 +21,15 @@ from typing import Any
 
 try:
     from .sources import fetch_event_source
-    from .fetchers import parse_scores_csv, reported_qth, station_area
+    from .fetchers import parse_scores_csv, submission_details
+    from .locations import needs_reported_location, station_area
     from .rules import WRTC_2030_RULES
     from .scoring import compute_standings, simulate_operator
     from .store import WrtcStore
 except ImportError:
     from sources import fetch_event_source
-    from fetchers import parse_scores_csv, reported_qth, station_area  # type: ignore[no-redef]
+    from fetchers import parse_scores_csv, submission_details  # type: ignore[no-redef]
+    from locations import needs_reported_location, station_area  # type: ignore[no-redef]
     from rules import WRTC_2030_RULES  # type: ignore[no-redef]
     from scoring import compute_standings, simulate_operator  # type: ignore[no-redef]
     from store import WrtcStore  # type: ignore[no-redef]
@@ -110,13 +112,16 @@ class WrtcService:
                     if stop.is_set():
                         return
                     url = row["source_url"]
-                    if url in locations or not re.match(r"^(?:[KNW]|A[A-L])", row["callsign"]):
+                    known = locations.get(url)
+                    if known if not row["is_multi_op"] else known and known[1] is not None:
+                        continue
+                    if not row["is_multi_op"] and not needs_reported_location(row["callsign"]):
                         continue
                     try:
-                        self.store.save_location(url, reported_qth(url))
+                        self.store.save_location(url, *submission_details(url))
                         changed = True
                     except (ValueError, OSError):
-                        logging.warning("Could not read 3830 QTH for %s", row["callsign"])
+                        logging.warning("Could not read 3830 submission for %s", row["callsign"])
                 if changed:
                     self.refresh_sources(event["id"], "raw_3830")
             stop.wait(300)
@@ -154,8 +159,11 @@ class WrtcService:
                             event["source_3830_url"] = url
                             locations = self.store.station_locations()
                             for row in rows:
-                                if row["source_url"] in locations:
-                                    row["qa"], row["sub_area"] = station_area(row["callsign"], locations[row["source_url"]])
+                                qth, operators = locations.get(row["source_url"], ("", None))
+                                if qth:
+                                    row["qa"], row["sub_area"] = station_area(row["callsign"], qth)
+                                if operators and row["is_multi_op"]:
+                                    row["operator_call"] = operators
                         else:
                             claims = {r["callsign"]: r for r in self.store.get_scores(event["id"], "raw_3830")}
                             for row in rows:
@@ -164,7 +172,7 @@ class WrtcService:
                                     continue
                                 if not row.get("explicit_location"):
                                     row["qa"], row["sub_area"] = claim["qa"], claim["sub_area"]
-                                if row["operator_call"] == row["callsign"] and not row["is_multi_op"]:
+                                if row["operator_call"] == row["callsign"]:
                                     row["operator_call"] = claim["operator_call"]
                                 if row["operator_call"] == claim["operator_call"]:
                                     row["youth_flag"] |= bool(claim["youth_flag"])

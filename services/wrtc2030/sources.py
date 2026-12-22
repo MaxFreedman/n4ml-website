@@ -109,9 +109,8 @@ def sponsor_url(event):
 def score(call, category, raw, qsos, mults, ops="", qth="", youth=False):
     call = call.strip().upper().replace("Ø", "0")
     cat, multi, assisted, power = http.classify_category(category)
-    operator = ops.strip().upper()
-    if multi or not re.fullmatch(r"[A-Z0-9/]{3,16}", operator):
-        operator = call
+    operators = http.callsigns(ops)
+    operator = " ".join(operators) if operators and (multi or len(operators) == 1) else call
     qa, sub = http.station_area(call, qth)
     return dict(callsign=call, operator_call=operator, category=cat, power=power,
                 is_multi_op=multi, is_assisted=assisted, raw_score=http.parse_int(raw),

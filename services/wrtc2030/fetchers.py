@@ -15,6 +15,11 @@ import urllib.request
 from html.parser import HTMLParser
 from typing import Any
 
+if __package__:
+    from .locations import station_area
+else:
+    from locations import station_area
+
 USER_AGENT = "n4ml-wrtc2030-analyzer/1.0 (+https://n4ml.net/projects/wrtc2030/)"
 MAX_RESPONSE_BYTES = 5 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 20
@@ -93,6 +98,13 @@ def polite_get(url: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> str:
         return data.decode(charset, errors="replace")
 
 
+def callsigns(text: str) -> list[str]:
+    """Operator calls in free text, skipping "@K1XX" host stations and notes such as "(Youth)"."""
+    words = re.findall(r"@?[A-Z0-9/]+", str(text or "").upper().replace("Ø", "0"))
+    return list(dict.fromkeys(
+        w for w in words if re.fullmatch(r"(?=.*\d)(?=.*[A-Z])[A-Z0-9/]{3,16}", w)))
+
+
 def parse_int(text: str) -> int:
     cleaned = re.sub(r"[^\d]", "", str(text or ""))
     return int(cleaned) if cleaned else 0
@@ -113,91 +125,18 @@ def classify_category(cat_text: str) -> tuple[str, bool, bool, str]:
     if not cat:
         return "SOABHP", False, False, "HIGH"
     is_multi = bool(
-        re.search(r"\bM/S\b|\bM/2\b|\bM/M\b|\bMS\b|\bM2\b|\bMM\b|MULTI", cat)
-        and "SINGLE" not in cat
+        re.search(r"\bM/?[S2M](?:HP|LP)?\b|MULTI(?!.?BAND)", cat)
     )
-    is_assisted = bool(re.search(r"ASSIST|UNLIMITED|\bSOA\b|SO\(A\)|\(\s*A\s*\)", cat))
+    is_assisted = bool(re.search(r"ASSIST|UNLIMITED|\b(?:SA|SOA|SOU)\b|SO\(A\)|\(\s*A\s*\)", cat))
     if "NON-ASSIST" in cat or "UNASSIST" in cat or "CLASSIC" in cat:
         is_assisted = False
     if "QRP" in cat:
         power = "QRP"
-    elif re.search(r"(?:^|[\s/(\-_]|AB|SB|\d{2,3}M?)LP\b|\bLOW\b", cat):
+    elif re.search(r"(?:^|[\s/(\-_]|AB|SB|\bM[S2M]|\d{2,3}M?)LP\b|\bLOW\b", cat):
         power = "LOW"
     else:
         power = "HIGH"
     return cat[:32], is_multi, is_assisted, power
-
-
-US_AREAS = {
-    ("NA1", "W1"): "ME NH VT MA CT RI EMA WMA",
-    ("NA1", "W2"): "NY NJ NLI ENY WNY NNJ SNJ NYC",
-    ("NA1", "W3"): "PA DE MD DC EPA WPA MDC",
-    ("NA2", ""): "KY VA TN NC TENNESSEE KENTUCKY VIRGINIA",
-    ("NA3", ""): "AL GA SC FL NFL SFL WCF ALABAMA GEORGIA FLORIDA",
-    ("NA4", ""): "TX NM OK AR LA MS NTX STX WTX TEXAS",
-    ("NA5", ""): "CA LAX ORG SDG SJV SV EB SCV SF SB",
-    ("NA6", "NORTH"): "WA OR ID MT WY EWA WWA",
-    ("NA6", "SOUTH"): "NV UT AZ ARIZONA NEVADA UTAH",
-    ("NA7", ""): "MI OH WV",
-    ("NA8", ""): "WI IL IN",
-    ("NA9", ""): "ND SD MN NE IA CO KS MO",
-    ("NA10", "WEST"): "AK",
-    ("OC1", ""): "HI",
-}
-
-PREFIX_AREAS = (
-    ("NA10", "VE|VA|VO|VY|KL7"),
-    ("NA11", "V2|VP2|VP9|KP[24]|XE"),
-    ("OC1", "KH6"),
-    ("EU1", "ES|JW|JX|L[A-N]|LY|O[FGHI]|OJ0|OY|S[A-M]|TF|YL"),
-    ("EU2", "3A|C3|F|TM|L[X]|O[NOPQRST]|P[A-I]"),
-    ("EU3", "D[A-R]|OE|OK|OL|OZ|OU|OV|HB"),
-    ("EU4", "C[QRSTU]|E[A-H]|ZB"),
-    ("EU5", "9H|I|T7|TK"),
-    ("EU6", "4O|9A|E7|LZ|S5|SV|Y[OPRTU]|Z3|Z6|ZA"),
-    ("EU8", "EI|EJ|G|M|2E"),
-    ("EU9", "ER|HA|HG|OM|S[N-O]|SP|SQ|3Z|HF|U[R-Z]"),
-    ("AS2", "4X|4Z"),
-    ("AS3", "HS|E2|VU|BY|9V|9M2"),
-    ("AS4", "HL|J[A-S]|7[K-N]|8[J-N]"),
-    ("OC2", "VK|ZL"),
-    ("SA1", "P[P-Y]|ZP"),
-    ("SA2", "LU|LW|CX|CE|HK|YV|PJ4"),
-)
-
-
-def station_area(call: str, qth: str = "", zone: str = "") -> tuple[str, str]:
-    """Prefer reported US location over the call district, which may be portable."""
-    call = call.strip().upper()
-    district = re.match(r"(?:[KNW][A-Z]?|A[A-L])(\d)", call)
-    if district and not call.startswith(("KL7", "KH6", "KP2", "KP4")):
-        for word in reversed(re.findall("[A-Z]+", qth.upper())):
-            for area, states in US_AREAS.items():
-                if word in states.split():
-                    return area
-        digit = district[1]
-        if digit in "123":
-            return "NA1", "W" + digit
-        return {"5": "NA4", "6": "NA5", "7": "NA6", "8": "NA7",
-                "9": "NA8", "0": "NA9"}.get(digit, "UNKNOWN"), ""
-    if re.match(r"^(U[A-I]|R)", call):
-        if parse_int(zone) == 19:
-            return "AS4", ""
-        return ("AS1" if parse_int(zone) in (17, 18) or re.match(r"(U[A-I]|R[A-Z]?)[890]", call) else "EU7"), ""
-    for qa, prefixes in PREFIX_AREAS:
-        if re.match(prefixes, call):
-            if qa == "EU1":
-                return qa, "SOUTH" if call.startswith(("ES", "LY", "YL")) else "NORTH"
-            if qa == "NA10":
-                return qa, "WEST" if re.match(r"V[EA][4-8]|VY1|KL7", call) else "EAST"
-            if qa == "SA2":
-                return qa, "NORTH" if call.startswith(("HK", "YV", "PJ4")) else "SOUTH"
-            return qa, ""
-    return "UNKNOWN", ""
-
-
-def map_call_to_qa(callsign: str, state_or_qth: str = "", zone: str = "") -> str:
-    return station_area(callsign, state_or_qth, zone)[0]
 
 
 class _TableExtractor(HTMLParser):
@@ -318,13 +257,14 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
                 op_call = call
             qth_text = data_row[c_qth] if c_qth is not None and c_qth < len(data_row) else ""
             youth_flag = bool(re.search(r"\bYOUTH\b|\bY\b", cat_text.upper()) and "YEAR" not in cat_text.upper())
+            qa, sub_area = station_area(call, qth_text)
             rows.append({
                 "event_id": event_id,
                 "source": "raw_3830",
                 "callsign": call,
                 "operator_call": op_call,
-                "qa": station_area(call, qth_text)[0],
-                "sub_area": station_area(call, qth_text)[1],
+                "qa": qa,
+                "sub_area": sub_area,
                 "category": cat,
                 "is_multi_op": is_multi,
                 "is_assisted": is_assisted,
@@ -341,54 +281,6 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
         prior = unique.setdefault(row["callsign"], row)
         prior["youth_flag"] |= row["youth_flag"]
     return list(unique.values())
-
-
-def parse_sponsor_results(content: str, event_id: str, source_url: str = "") -> list[dict[str, Any]]:
-    """Parse sponsor final results from HTML table, CSV, or JSON payload."""
-    stripped = content.strip()
-    if not stripped:
-        return []
-    if stripped[0] in "[{":
-        parsed = json.loads(stripped)
-        items = parsed.get("results") or parsed.get("scores") or parsed if isinstance(parsed, dict) else parsed
-        if not isinstance(items, list):
-            return []
-        rows: list[dict[str, Any]] = []
-        for item in items:
-            if not isinstance(item, dict):
-                continue
-            call = str(item.get("callsign") or item.get("call") or "").strip().upper()
-            if not call:
-                continue
-            score = parse_int(str(item.get("score") or item.get("raw_score") or 0))
-            if score <= 0:
-                continue
-            cat, is_multi, is_assisted, power = classify_category(str(item.get("category") or item.get("class") or ""))
-            rows.append({
-                "event_id": event_id,
-                "source": "final_sponsor",
-                "callsign": call,
-                "operator_call": str(item.get("operator_call") or item.get("op") or call).strip().upper(),
-                "qa": str(item.get("qa") or map_call_to_qa(call, str(item.get("qth") or item.get("state") or ""))).upper(),
-                "category": cat,
-                "is_multi_op": bool(item.get("is_multi_op", is_multi)),
-                "is_assisted": bool(item.get("is_assisted", is_assisted)),
-                "power": str(item.get("power") or power).upper(),
-                "raw_score": score,
-                "qsos": parse_int(str(item.get("qsos") or 0)),
-                "mults": parse_int(str(item.get("mults") or 0)),
-                "youth_flag": bool(item.get("youth_flag", False)),
-                "source_url": source_url,
-            })
-        return rows
-
-    if "<table" in stripped.lower():
-        parsed_rows = parse_3830_raw_html(stripped, event_id, source_url)
-        for row in parsed_rows:
-            row["source"] = "final_sponsor"
-        return parsed_rows
-
-    return parse_scores_csv(stripped, event_id, source="final_sponsor", source_url=source_url)
 
 
 def parse_scores_csv(
@@ -412,14 +304,15 @@ def parse_scores_csv(
         cat_text = norm.get("category") or norm.get("class") or "SOABHP"
         cat, is_multi, is_assisted, power = classify_category(cat_text)
         op_call = (norm.get("operator_call") or norm.get("operator") or norm.get("op") or call).upper()
-        qa = (norm.get("qa") or map_call_to_qa(call, norm.get("qth") or norm.get("state") or "")).upper()
+        located_qa, located_sub = station_area(call, norm.get("qth") or norm.get("state") or "")
+        qa = (norm.get("qa") or located_qa).upper()
         rows.append({
             "event_id": event_id,
             "source": source,
             "callsign": call,
             "operator_call": op_call,
             "qa": qa,
-            "sub_area": (norm.get("sub_area") or "").upper(),
+            "sub_area": (norm.get("sub_area") or (located_sub if qa == located_qa else "")).upper(),
             "home_qa": (norm.get("home_qa") or "").upper(),
             "category": cat,
             "is_multi_op": is_multi,
@@ -435,10 +328,14 @@ def parse_scores_csv(
     return rows
 
 
-def reported_qth(url: str) -> str:
+def submission_details(url: str) -> tuple[str, str]:
+    """Read (QTH, space-separated operators) from a 3830 submission page."""
     if not re.fullmatch(r"https://www[.]3830scores[.]com/showrumor[.]php[?]arg=[a-zA-Z0-9%+=/-]+", url):
         raise ValueError("Unexpected 3830 submission URL")
-    match = re.search(r"QTH:\s*([^<\n]*)", polite_get(url))
-    if not match:
+    body = polite_get(url)
+    qth = re.search(r"QTH:\s*([^<\n]*)", body)
+    if not qth:
         raise ValueError("Missing QTH field")
-    return html_lib.unescape(match[1]).strip().upper()[:100]
+    operators = re.search(r"Operator\(s\):(.*?)<br", body, re.S)
+    names = callsigns(re.sub(r"<[^>]+>", " ", operators[1])) if operators else []
+    return html_lib.unescape(qth[1]).strip().upper()[:100], " ".join(names)

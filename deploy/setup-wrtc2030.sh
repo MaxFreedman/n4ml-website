@@ -19,9 +19,12 @@ fi
 install -d -m 0755 /usr/local/lib/n4ml-wrtc2030
 cp "$repo_root"/services/wrtc2030/*.py /usr/local/lib/n4ml-wrtc2030/
 chmod 0644 /usr/local/lib/n4ml-wrtc2030/*.py
+install -d -m 0755 /usr/local/lib/n4ml-wrtc2030/data
+install -m 0644 "$repo_root"/services/wrtc2030/data/* /usr/local/lib/n4ml-wrtc2030/data/
 install -d -m 0750 -o n4ml-wrtc2030 -g n4ml-wrtc2030 /var/lib/n4ml-wrtc2030
 install -m 0644 "$repo_root/deploy/n4ml-wrtc2030.service" /etc/systemd/system/n4ml-wrtc2030.service
 
 systemctl daemon-reload
-systemctl enable --now n4ml-wrtc2030
+systemctl enable n4ml-wrtc2030
+systemctl restart n4ml-wrtc2030
 echo "WRTC 2030 API service installed and started on 127.0.0.1:8787."

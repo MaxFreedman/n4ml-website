@@ -55,3 +55,5 @@ npm run package
 Run `python3 services/wrtc2030/server.py --db /tmp/wrtc-local.sqlite3` alongside Vite for local development. The service automatically checks linked score sources.
 
 `GET /api/wrtc2030/standings?page=1&pageSize=50` returns a page of operators and the fields `page`, `page_size`, `pages`, and `matching_operators`. Pages start at 1 and contain 50 operators by default, up to 100. Scores and ranks are calculated before filtering by area or youth status. The server keeps one ranking snapshot per process and invalidates it on score or roster writes through the service. Clients requesting gzip receive compressed responses of 1 KiB or more.
+
+Station locations are resolved in `services/wrtc2030/locations.py` from a reported state, section, province, or grid square, then from the callsign. It reads two bundled files in `services/wrtc2030/data/`: `cty.dat` from [country-files.com](https://www.country-files.com/) for DXCC entities and CQ zones, which can be replaced with a newer copy, and US state outlines derived from [us-atlas](https://github.com/topojson/us-atlas).
