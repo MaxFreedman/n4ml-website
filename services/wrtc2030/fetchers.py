@@ -34,6 +34,7 @@ ALLOWED_HOSTS = frozenset({
     "www.cqwpx.com",
     "contests.arrl.org",
     "www.arrl.org",
+    "services.swpc.noaa.gov",
     "arrl.org",
     "www.darc.de",
     "darc.de",

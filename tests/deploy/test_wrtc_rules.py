@@ -9,7 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from services.wrtc2030 import fetchers, sources
-from services.wrtc2030.locations import STATE_AREA, US_NAMES, entity_for, station_area
+from services.wrtc2030.locations import STATE_AREA, US_NAMES, entity_for, official_2026, station_area
 from services.wrtc2030.rules import WRTC_2030_RULES as RULES
 from services.wrtc2030.scoring import compute_standings, select_best_events, simulate_operator
 from services.wrtc2030.server import WrtcService
@@ -110,10 +110,10 @@ class SelectionTests(unittest.TestCase):
         self.assertTrue(all(o["standard_qualifier"] for o in ops.values()))
 
     def test_guest_operation_keeps_home_area(self):
-        ops = standings(row("8P5A", 900, op="W2SC"), row("WW4XX", 100, op="LZ4AX", qth="Atlanta"),
+        ops = standings(row("8P5A", 900, op="W2QQQ"), row("WW4XX", 100, op="LZ4QQQ", qth="Atlanta"),
                         row("K6RO", 500, op="N4ML", qth="ME"))
-        self.assertEqual({c: o["home_qa"] for c, o in ops.items()}, {"W2SC": "NA1", "LZ4AX": "EU6", "N4ML": "NA1"})
-        self.assertTrue(ops["W2SC"]["counted_events"][0]["is_out_of_area"])
+        self.assertEqual({c: o["home_qa"] for c, o in ops.items()}, {"W2QQQ": "NA1", "LZ4QQQ": "EU6", "N4ML": "NA1"})
+        self.assertTrue(ops["W2QQQ"]["counted_events"][0]["is_out_of_area"])
         self.assertFalse(ops["N4ML"]["counted_events"][0]["is_out_of_area"])
 
     def test_multi_operators_are_credited_and_duplicate_appearances_void(self):
@@ -132,18 +132,23 @@ class SelectionTests(unittest.TestCase):
     def test_primary_region_values(self):
         def points(call, event, **kw):
             return standings(row(call, 100, event=event, **kw))[call]["total_points"]
-        self.assertEqual([points(c, "2027-arrl-cw") for c in ("W1AW", "VE3EJ", "KL7RA", "XE2B")], [900, 900, 800, 800])
+        self.assertEqual([points(c, "2027-arrl-cw") for c in ("W1AW", "VE3EJ", "KL7RA", "XE2B")], [900, 900, 900, 800])
         self.assertEqual([points(c, "2027-wae-cw") for c in ("DL1A", "RA9P")], [900, 800])
         self.assertEqual([points(c, "2027-aa-cw") for c in ("JA1A", "RA9P", "DL1A")], [900, 900, 800])
 
     def test_alaska_is_separate_only_in_arrl_dx(self):
         def alaska(event):
             return standings(row("KL7RA", 50, event=event), row("VE7CV", 100, event=event))["KL7RA"]["total_points"]
-        self.assertEqual(alaska("2027-arrl-cw"), 800)
+        self.assertEqual(alaska("2027-arrl-cw"), 900)
         self.assertEqual(alaska("2027-cqww-cw"), 500)
 
+    def test_official_2026_area_settles_unlocated_and_guest_operators(self):
+        ops = standings(row("N4IU", 100), row("8P5A", 900, op="W2SC"))
+        self.assertGreater(ops["N4IU"]["total_points"], 0)
+        self.assertEqual(ops["W2SC"]["home_qa"], official_2026()["W2SC"].home_qa)
+
     def test_unknown_location_earns_nothing(self):
-        self.assertEqual(standings(row("N4IU", 100))["N4IU"]["total_points"], 0)
+        self.assertEqual(standings(row("W4QQQ", 100))["W4QQQ"]["total_points"], 0)
 
     def test_best_selection_is_optimal_when_caps_overlap(self):
         def entry(eid, points, multi, away):
@@ -162,6 +167,52 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(total(80, power="LOW"), 720)
         self.assertEqual(total(130), 1000)
         self.assertEqual(total(50, scores=[row("K1ZZ", 4000, event="2027-cqww-cw", qth="ME")]), 500)
+
+
+class PublishedExampleTests(unittest.TestCase):
+    """The organizers' Score Calculation Examples, v1.01 (18 December 2026)."""
+
+    def check(self, event, category, entries, expected):
+        rows = []
+        for call, score, *other in entries:
+            cat, multi, assisted, power = fetchers.classify_category(other[0] if other else category)
+            rows.append({**row(call, score, event=event), "category": cat, "is_multi_op": multi,
+                         "is_assisted": assisted, "power": power})
+        ops = standings(*rows)
+        self.assertEqual({c: round(ops[c]["total_points"], 1) for c in expected}, expected)
+
+    def test_multi_op_and_lower_category_substitution(self):
+        self.check("2027-wpx-cw", "M2", [("G4ABC", 3e6), ("G3XYZ", 4e6)], {"G4ABC": 605.6})
+        self.check("2027-wpx-cw", "M2", [("G4ABC", 3e6), ("G3XYZ", 4e6), ("G5AAA", 5e6, "MS HP")], {"G4ABC": 484.5})
+
+    def test_assisted_and_unassisted_substitution(self):
+        self.check("2027-cqww-cw", "", [("YO1SOA", 10e6, "SO(A) HP"), ("9A0SO", 9e6, "SO HP")],
+                   {"YO1SOA": 1000, "9A0SO": 1000})
+        self.check("2027-cqww-cw", "", [("YO1SOA", 8.5e6, "SO(A) HP"), ("9A0SO", 9e6, "SO HP")],
+                   {"YO1SOA": 944.4, "9A0SO": 1000})
+
+    def test_sub_areas(self):
+        for event, category, entries, expected in (
+            ("2027-arrl-ssb", "SO LP", [("VE1BBB", 2e6), ("VE1MAX", 3e6), ("VE4AAA", 1e6), ("VE4MAX", 1.5e6)],
+             {"VE1BBB": 540, "VE4AAA": 540}),
+            ("2027-cqww-cw", "SO HP", [("CN8AA", 5e6), ("CN8MAX", 8e6), ("ZS6XYZ", 3e6), ("ZS6MAX", 4e6)],
+             {"CN8AA": 625, "ZS6XYZ": 750}),
+            ("2027-wpx-ssb", "SO(A) LP", [("HK3A", 6e6), ("CE3BB", 4e6), ("CE3MAX", 5e6)],
+             {"HK3A": 855, "CE3BB": 684}),
+            ("2027-wae-cw", "MS HP", [("OH2A", 2e6), ("OH2MAX", 4e6), ("YL2B", 3e6), ("YL2MAX", 5e6)],
+             {"OH2A": 405, "YL2B": 486}),
+            ("2027-iaru-hf", "SO HP", [("K1AA", 3e6), ("K1MAX", 4e6), ("N3CC", 2e6), ("N3MAX", 2.5e6)],
+             {"K1AA": 750, "N3CC": 800}),
+            ("2027-arrl-cw", "M2", [("VE6XX", 4e6), ("VE6MAX", 5e6), ("KL7YY", 2e6)], {"VE6XX": 612, "KL7YY": 765}),
+        ):
+            with self.subTest(event=event):
+                self.check(event, category, entries, expected)
+
+    def test_na6_north_and_south(self):
+        rows = [{**row(call, score, event="2027-aa-cw", qth=qth), "category": "SO LP", "power": "LOW"}
+                for call, score, qth in (("K7WA", 5e5, "WA"), ("K7MAX", 1e6, "WA"), ("N7NV", 8e5, "NV"))]
+        ops = standings(*rows)
+        self.assertEqual((ops["K7WA"]["total_points"], ops["N7NV"]["total_points"]), (360, 720))
 
 
 class CategoryTests(unittest.TestCase):
@@ -200,7 +251,7 @@ class SubmissionTests(unittest.TestCase):
             old.commit()
             old.close()
             service = WrtcService(path)
-            self.addCleanup(service.store.close)
+            self.addCleanup(service.close)
             self.assertEqual(service.store.station_locations(), {self.URL: ("Ohio", None)})
             service.store.save_location(self.URL, "OHIO", "K1LT K8AAA")
             entry = row("K1LT", 100, qa="NA1", source_url=self.URL, is_multi_op=True)

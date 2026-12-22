@@ -340,6 +340,37 @@ def station_area(call: str, qth: str = "") -> tuple[str, str]:
     return _zone_area(entity)
 
 
+class Official2026(NamedTuple):
+    home_qa: str    # expressed in 2030 Qualification Areas
+    area_2026: str
+    rank: int
+    points: int
+    entries: int
+
+
+@lru_cache(maxsize=1)
+def official_2026() -> dict[str, Official2026]:
+    """Final WRTC 2026 qualification standings published at wrtc2026.org."""
+    renumbered = {"NA11": "NA10", "NA12": "NA11"}
+    moved = {"EI": "EU8", "ER": "EU9"}
+    standings = {}
+    for line in (DATA / "wrtc2026.tsv").read_text("ascii").splitlines():
+        call, area, rank, points, entries = line.split("\t")
+        entity = entity_for(call)
+        home = moved.get(entity.dxcc if entity else "") or renumbered.get(area, area)
+        standings[call] = Official2026(home, area, int(rank), int(points), int(entries))
+    return standings
+
+
+def known_us_area(call: str) -> tuple[str, str]:
+    """Place a US station that reported nothing usable by its WRTC 2026 area."""
+    record = official_2026().get(call)
+    entity = entity_for(call)
+    if record and entity and entity.dxcc == "K" and re.fullmatch(r"NA[1-9]", record.home_qa):
+        return record.home_qa, ""
+    return UNKNOWN
+
+
 def needs_reported_location(call: str) -> bool:
     entity = entity_for(call)
     return bool(entity and (entity.dxcc == "VE" or US_ENTITY.fullmatch(entity.dxcc)))
@@ -349,8 +380,8 @@ def in_primary_region(region: str | None, call: str, qa: str, sub_area: str) -> 
     """Whether an entry gets the 900-point value of an intercontinental contest (Table 1)."""
     entity = entity_for(call)
     if region == "W/VE":
-        if qa == "NA10":
-            return sub_area != "ALASKA" and not (entity and entity.region in NORTH_AMERICA)
+        if qa == "NA10":  # The organizers' Example 10 gives Alaska the W/VE value too.
+            return sub_area == "ALASKA" or not (entity and entity.region in NORTH_AMERICA)
         return re.fullmatch(r"NA[1-9]", qa) is not None and not (entity and entity.region == "4U1U")
     if region == "EU":
         return qa.startswith("EU")

@@ -22,6 +22,7 @@ from typing import Any
 try:
     from .sources import fetch_event_source
     from .fetchers import parse_scores_csv, submission_details
+    from .history import History
     from .locations import needs_reported_location, station_area
     from .rules import WRTC_2030_RULES
     from .scoring import compute_standings, simulate_operator
@@ -29,6 +30,7 @@ try:
 except ImportError:
     from sources import fetch_event_source
     from fetchers import parse_scores_csv, submission_details  # type: ignore[no-redef]
+    from history import History  # type: ignore[no-redef]
     from locations import needs_reported_location, station_area  # type: ignore[no-redef]
     from rules import WRTC_2030_RULES  # type: ignore[no-redef]
     from scoring import compute_standings, simulate_operator  # type: ignore[no-redef]
@@ -41,6 +43,7 @@ class WrtcService:
     def __init__(self, db_path: str | Path) -> None:
         self.rules = {**WRTC_2030_RULES, "events": [dict(e) for e in WRTC_2030_RULES["events"]]}
         self.store = WrtcStore(db_path)
+        self.history = History(Path(db_path).with_name(Path(db_path).stem + "-history.sqlite3"), self.rules)
         self._refresh_lock = threading.Lock()
         self._refresh_running = False
 
@@ -99,6 +102,19 @@ class WrtcService:
             except Exception:
                 logging.exception("Automatic score refresh failed")
             stop.wait(900)
+
+    def build_history(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            for task in (self.history.refresh_solar, lambda: self.history.build(stop)):
+                try:
+                    task()
+                except Exception:
+                    logging.exception("Updating simulator data failed")
+            stop.wait(6 * 3600)
+
+    def close(self) -> None:
+        self.store.close()
+        self.history.close()
 
     def cache_locations(self, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -289,6 +305,19 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, standings)
                     return
 
+                if path == "/api/wrtc2030/forecast":
+                    self._send_json(200, service.history.forecast(
+                        query.get("race", [""])[0], query.get("call", [""])[0], service.rankings("best")))
+                    return
+
+                if path == "/api/wrtc2030/benchmarks":
+                    self._send_json(200, service.history.benchmarks())
+                    return
+
+                if path == "/api/wrtc2030/outlook":
+                    self._send_json(200, service.history.outlook(query.get("qa", ["NA1"])[0]))
+                    return
+
                 match_op = re.fullmatch(r"/api/wrtc2030/operator/([A-Za-z0-9/%-]+)", path)
                 if match_op:
                     call = urllib.parse.unquote(match_op.group(1)).upper()
@@ -451,6 +480,8 @@ def main() -> None:
     worker.start()
     locations = threading.Thread(target=service.cache_locations, args=(stop,), daemon=True)
     locations.start()
+    history = threading.Thread(target=service.build_history, args=(stop,), daemon=True)
+    history.start()
     print(f"WRTC 2030 API listening on http://{args.host}:{args.port} (db: {args.db})", flush=True)
     try:
         server.serve_forever()
@@ -460,8 +491,9 @@ def main() -> None:
         stop.set()
         worker.join()
         locations.join()
+        history.join()
         server.server_close()
-        service.store.close()
+        service.close()
 
 
 if __name__ == "__main__":

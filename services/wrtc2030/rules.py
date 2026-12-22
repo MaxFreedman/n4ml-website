@@ -102,7 +102,7 @@ WRTC_2030_RULES: dict[str, Any] = {
         "The Maximum Event Score is the best score in the entrant's category or any lower one (Table 5) within the QA or Sub-Area.",
         "At most two Team Leaders qualify per DXCC entity. The United States and Canada are exempt.",
         "An operator listed in more than one entry in the same event earns nothing from that event (5.E).",
-        "Home QA is provisional: it follows the operator's own callsign and reported location until the organizers rule on residence (6.1).",
+        "Home QA is provisional until the organizers rule on residence (6.1). It starts from the WRTC 2026 area, then the operator's own callsign and reported location.",
         "Every listed operator of a multi-operator entry is credited here; officially only 4 (MS), 6 (M2) or 8 (MM) may claim it (5.C).",
         "Not modelled: the 100 W country exemption (2.E) and approved Alternate Home QAs (6.1.F, 6.1.M).",
         "Youth applicants must be under 25 on Dec 20, 2026 (born after Dec 20, 2001).",

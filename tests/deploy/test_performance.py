@@ -19,7 +19,7 @@ class PerformanceTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.service = server.WrtcService(Path(tmp.name) / "test.db")
         self.store = self.service.store
-        self.addCleanup(self.store.close)
+        self.addCleanup(self.service.close)
         self.rows = [dict(callsign=f"K1X{i}", qa="NA1", event_id="2026-9adx",
                           source="manual", raw_score=1000-i) for i in range(105)]
         self.store.upsert_scores(self.rows)

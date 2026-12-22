@@ -189,7 +189,10 @@ def html_scores(body, year, key):
             raise ValueError("Wrong JARL edition")
         for table in http.extract_tables(body):
             for cells in table:
-                if len(cells) == 13:
+                if len(cells) == 11:  # Through 2024: no power class, so everyone counts as high power.
+                    yield score(cells[5], cells[4] if cells[4][:2] in ("MS", "MM") else "SO HP",
+                                cells[10], cells[7], cells[9])
+                elif len(cells) == 13:
                     cat = cells[6]
                     group = cat[:2] if cat.startswith(("MS", "MM")) else "SO"
                     category = group + (" LP" if cat.removesuffix("24").endswith("L") else " HP")

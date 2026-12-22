@@ -230,10 +230,10 @@ class Wrtc2030StoreAndFetcherTests(unittest.TestCase):
             self.assertEqual(result["results"][1]["status"], "skipped")
             with patch("services.wrtc2030.fetchers.polite_get", return_value=html.split("<table>")[0]):
                 self.assertEqual(service.refresh_sources("2026-9adx")["results"][0]["status"], "error")
-            service.store.close()
+            service.close()
             service = WrtcService(path)
             rows = {r["callsign"]: r for r in service.store.get_scores()}
-            service.store.close()
+            service.close()
             self.assertEqual(set(rows), {"K6RO", "W0ABC"})
             row = rows["K6RO"]
             self.assertEqual((row["operator_call"], row["qa"], row["sub_area"]), ("N4ML", "NA1", "W1"))
@@ -247,7 +247,7 @@ class Wrtc2030StoreAndFetcherTests(unittest.TestCase):
             with patch("services.wrtc2030.server.fetch_event_source") as fetch:
                 service.refresh_sources()
                 fetch.assert_not_called()
-            service.store.close()
+            service.close()
 
     def test_allowlist_blocks_ssrf_hosts(self):
         self.assertEqual(validate_url("https://www.3830scores.com/"), "https://www.3830scores.com/")

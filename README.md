@@ -57,3 +57,15 @@ Run `python3 services/wrtc2030/server.py --db /tmp/wrtc-local.sqlite3` alongside
 `GET /api/wrtc2030/standings?page=1&pageSize=50` returns a page of operators and the fields `page`, `page_size`, `pages`, and `matching_operators`. Pages start at 1 and contain 50 operators by default, up to 100. Scores and ranks are calculated before filtering by area or youth status. The server keeps one ranking snapshot per process and invalidates it on score or roster writes through the service. Clients requesting gzip receive compressed responses of 1 KiB or more.
 
 Station locations are resolved in `services/wrtc2030/locations.py` from a reported state, section, province, or grid square, then from the callsign. It reads two bundled files in `services/wrtc2030/data/`: `cty.dat` from [country-files.com](https://www.country-files.com/) for DXCC entities and CQ zones, which can be replaced with a newer copy, and US state outlines derived from [us-atlas](https://github.com/topojson/us-atlas).
+
+The season simulator runs in the browser (`components/wrtc2030/simEngine.ts`). Its rivals come from official contest
+results since 2023, which the API downloads in the background into `<db name>-history.sqlite3` beside the main database
+(about 20 MB). The first build uses about 150 MB of memory, so on a small server copy in a finished file instead.
+`services/wrtc2030/data/wrtc2026.tsv` holds the official WRTC 2026 standings.
+
+`components/wrtc2030/advisor.ts` picks contests and categories. It forecasts each winning score from the area's past
+winning scores, adjusted for solar flux, using `services/wrtc2030/data/model.json`. That file was fitted once to official
+results from 2008 to 2026. NOAA's flux forecast refreshes weekly, with `solar.json` as the fallback. In a backtest on 2025
+and 2026 results, with the model refitted on data through 2024, an operator at half the area's best score earned 698 points
+a contest from its picks, against 547 for unassisted high power, 454 for assisted high power and 749 for perfect picks.
+Those figures assume low power keeps 50 to 65% of a high-power score, estimated from operators who have entered both.

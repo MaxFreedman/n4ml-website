@@ -303,53 +303,10 @@
 .wrtc-pos { color: var(--w-green); font-weight: 700; }
 .wrtc-neg { color: var(--w-accent); font-weight: 700; }
 
-.wrtc-sim-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(300px, 0.9fr);
-  gap: 18px;
-}
 
-.wrtc-proj-list {
-  display: grid;
-  gap: 8px;
-  margin-top: 12px;
-}
 
-.wrtc-proj-row {
-  display: grid;
-  grid-template-columns: minmax(150px, 1.3fr) 85px 90px 100px 70px auto;
-  gap: 8px;
-  align-items: center;
-  padding: 8px 10px;
-  background: #f2efe7;
-  border: 1px solid var(--w-line);
-  border-radius: 9px;
-  font-size: 12px;
-}
 
-.wrtc-chart {
-  width: 100%;
-  height: auto;
-  display: block;
-  background: #fff;
-  border: 1px solid var(--w-line);
-  border-radius: 9px;
-}
 
-.wrtc-chart-legend {
-  display: flex;
-  gap: 16px;
-  font-size: 11px;
-  color: var(--w-muted);
-  margin-top: 8px;
-}
-.wrtc-chart-legend i {
-  display: inline-block;
-  width: 12px;
-  height: 3px;
-  vertical-align: middle;
-  margin-right: 5px;
-}
 
 .wrtc-split {
   display: grid;
@@ -370,10 +327,6 @@
   gap: 8px;
 }
 
-@media (max-width: 960px) {
-  .wrtc-sim-grid { grid-template-columns: 1fr; }
-  .wrtc-proj-row { grid-template-columns: 1fr 1fr; }
-}
 
 .wrtc-app .wrtc-btn { font-size:14px; font-weight:600; border-radius:24px; }
 .wrtc-app .wrtc-tab { text-transform:none; font-weight:600; font-size:16px; letter-spacing:0; }
@@ -381,7 +334,7 @@
 .wrtc-card h2,.wrtc-kpi strong { font:500 26px/1.2 var(--serif); letter-spacing:-.035em; }
 .wrtc-card .wrtc-sub,.wrtc-controls select,.wrtc-controls input { font-size:15px; }
 .wrtc-controls select,.wrtc-controls input:not([type=checkbox]) { max-width:100%; min-height:38px; }
-.wrtc-controls label,.wrtc-card,.wrtc-kpi,.wrtc-proj-row > * { min-width:0; }
+.wrtc-controls label,.wrtc-card,.wrtc-kpi { min-width:0; }
 .wrtc-controls label { max-width:100%; }
 .wrtc-controls input[type=checkbox] { min-width:auto; accent-color:var(--w-navy); }
 .wrtc-kpi small,.wrtc-table th { font-size:11px; }
@@ -402,8 +355,6 @@
   .wrtc-app .wrtc-tab { padding:10px 4px; font-size:15px; border:0; border-radius:10px; }
   .wrtc-tab.active { background:var(--w-panel); color:var(--w-accent); }
   .wrtc-controls label:not(.wrtc-checkbox) { width:100%; }
-  .wrtc-chart-legend { flex-wrap:wrap; }
-  .wrtc-proj-row { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .wrtc-card nav.wrtc-controls { font-size:13px; }
 }
 @media(min-width:960px) {

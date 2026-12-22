@@ -7,9 +7,9 @@ from collections import Counter, defaultdict
 from typing import Any
 
 if __package__:
-    from .locations import entity_for, in_primary_region, station_area
+    from .locations import entity_for, in_primary_region, known_us_area, official_2026, station_area
 else:
-    from locations import entity_for, in_primary_region, station_area
+    from locations import entity_for, in_primary_region, known_us_area, official_2026, station_area
 
 # Not Table 2 entry categories: IARU HQ and official stations, check logs, listeners.
 INELIGIBLE = re.compile(r"\bHQ\b|^(?:AC|R[123]|CHECK ?LOG|SWL)$")
@@ -68,6 +68,8 @@ def comparison_area(row: dict[str, Any], event: dict[str, Any], areas: dict[str,
     """QA and Sub-Area an entry is compared in (Table 4)."""
     qa = str(row.get("qa") or "UNKNOWN").upper()
     sub_area = str(row.get("sub_area") or "").upper()
+    if qa == "UNKNOWN":
+        qa, sub_area = known_us_area(row["callsign"])
     allowed = areas.get(qa, {}).get("sub_areas") or []
     if sub_area not in allowed:
         inferred_qa, inferred = station_area(row["callsign"])
@@ -154,9 +156,9 @@ def select_best_events(
 def home_areas(entries: list[dict[str, Any]], events: dict[str, Any], roster: dict[str, Any]) -> dict[str, str]:
     """Provisional Home QA per operator (6.1.C).
 
-    A guest operation never moves someone's Home QA: W2SC at 8P5A stays a US operator. Within
-    their own country the reported station location beats the call district, which US and
-    Canadian operators keep when they move.
+    The area the WRTC 2026 organizers used stands until someone has entered three events under
+    their own callsign from somewhere else. Newcomers get the location of their own station, then
+    of a station they guest-operate in their own country, then their callsign's area.
     """
     own: dict[str, Counter[str]] = defaultdict(Counter)
     domestic: dict[str, Counter[str]] = defaultdict(Counter)
@@ -179,6 +181,9 @@ def home_areas(entries: list[dict[str, Any]], events: dict[str, Any], roster: di
     homes = {}
     for op in operators:
         used = own.get(op) or domestic.get(op)
+        official = official_2026().get(op)
+        if official and (not own.get(op) or own[op].most_common(1)[0][1] < 3):
+            used = Counter([official.home_qa])
         homes[op] = (declared.get(op) or str(roster.get(op, {}).get("home_qa") or "").upper()
                      or (used.most_common(1)[0][0] if used else station_area(op)[0]))
     return homes

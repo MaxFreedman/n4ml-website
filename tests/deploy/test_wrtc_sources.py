@@ -16,7 +16,7 @@ class AutomaticResultsTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.service = WrtcService(Path(tmp.name) / "scores.db")
-        self.addCleanup(self.service.store.close)
+        self.addCleanup(self.service.close)
         self.event = self.service.rules["events"][0]
         self.service.rules["events"] = [self.event]
 

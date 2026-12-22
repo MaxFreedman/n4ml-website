@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { API_BASE, apiJson } from "./api";
+import Simulator from "./Simulator";
 import "./wrtc2030.css";
 
 type WrtcEvent = {
@@ -109,40 +111,6 @@ type YouthEntry = {
   updated_at?: string;
 };
 
-type ProjectedEvent = {
-  event_id: string;
-  qa: string;
-  power: "HIGH" | "LOW" | "QRP";
-  is_assisted: boolean;
-  is_multi_op: boolean;
-  mode: "percent" | "raw";
-  percent_of_leader: number;
-  raw_score: string;
-};
-
-type TimelinePoint = {
-  event_id: string;
-  event_name: string;
-  date: string;
-  event_points: number | null;
-  cumulative_total: number;
-  cumulative_youth_total: number;
-  events_counted: number;
-  simulated: boolean;
-};
-
-type SimulationResult = {
-  operator_call: string;
-  home_qa: string;
-  baseline: OperatorStanding | null;
-  simulated: OperatorStanding | null;
-  delta_points: number;
-  delta_rank: number | null;
-  qa_peers: OperatorStanding[];
-  timeline: TimelinePoint[];
-  youth_cutoff_points: number | null;
-};
-
 type FetchRun = {
   id: number;
   event_id: string;
@@ -163,106 +131,6 @@ type StatusResponse = {
 
 type Tab = "standings" | "simulator" | "youth" | "sources";
 
-const API_BASE = "/api/wrtc2030";
-
-async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    throw new Error((payload as { error?: string }).error || `Request failed (HTTP ${response.status})`);
-  }
-  return payload as T;
-}
-
-function TimelineChart({ timeline }: { timeline: TimelinePoint[] }) {
-  const width = 760;
-  const height = 240;
-  const pad = { top: 20, right: 20, bottom: 34, left: 52 };
-  const innerW = width - pad.left - pad.right;
-  const innerH = height - pad.top - pad.bottom;
-
-  const maxY = Math.max(
-    1000,
-    ...timeline.map((p) => Math.max(p.cumulative_total, p.cumulative_youth_total)),
-  );
-  const xFor = (i: number) =>
-    pad.left + (timeline.length > 1 ? (i / (timeline.length - 1)) * innerW : innerW / 2);
-  const yFor = (val: number) => pad.top + innerH - (val / maxY) * innerH;
-
-  const stdPath = timeline
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p.cumulative_total).toFixed(1)}`)
-    .join(" ");
-  const youthPath = timeline
-    .map((p, i) => `${i === 0 ? "M" : "L"} ${xFor(i).toFixed(1)} ${yFor(p.cumulative_youth_total).toFixed(1)}`)
-    .join(" ");
-
-  const ticks = [0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(maxY * f));
-
-  return (
-    <div>
-      <svg className="wrtc-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Cumulative WRTC 2030 score progression">
-        {ticks.map((tick) => {
-          const y = yFor(tick);
-          return (
-            <g key={tick}>
-              <line x1={pad.left} y1={y} x2={width - pad.right} y2={y} stroke="#e7e4da" strokeWidth="1" />
-              <text x={pad.left - 8} y={y + 4} textAnchor="end" fontSize="10" fill="var(--w-muted)">
-                {tick.toLocaleString()}
-              </text>
-            </g>
-          );
-        })}
-        <path d={stdPath} fill="none" stroke="var(--w-accent)" strokeWidth="2.5" />
-        <path d={youthPath} fill="none" stroke="var(--w-teal)" strokeWidth="2" strokeDasharray="5 4" />
-        {timeline.map((p, i) => {
-          if (p.event_points === null && !p.simulated) return null;
-          return (
-            <circle
-              key={p.event_id}
-              cx={xFor(i)}
-              cy={yFor(p.cumulative_total)}
-              r={p.simulated ? 5 : 3.5}
-              fill={p.simulated ? "var(--w-navy)" : "var(--w-accent)"}
-              stroke="#fff"
-              strokeWidth="1.2"
-            >
-              <title>
-                {`${p.event_name} (${p.date}): ${p.event_points ?? 0} pts${p.simulated ? " [simulated]" : ""} · Total ${p.cumulative_total.toLocaleString()}`}
-              </title>
-            </circle>
-          );
-        })}
-        {timeline.map((p, i) => {
-          if (i !== 0 && i !== timeline.length - 1 && i % 4 !== 0) return null;
-          return (
-            <text
-              key={`lbl-${p.event_id}`}
-              x={xFor(i)}
-              y={height - 10}
-              textAnchor="middle"
-              fontSize="9"
-              fill="var(--w-muted)"
-            >
-              {p.date.slice(0, 7)}
-            </text>
-          );
-        })}
-      </svg>
-      <div className="wrtc-chart-legend">
-        <span><i style={{ background: "var(--w-accent)" }} />Standard cumulative (best 10)</span>
-        <span><i style={{ background: "var(--w-teal)" }} />Youth cumulative (best 6)</span>
-        <span><i style={{ background: "var(--w-navy)", width: 8, height: 8, borderRadius: "50%" }} />Simulated event</span>
-      </div>
-    </div>
-  );
-}
-
 export default function Wrtc2030Page() {
   const [tab, setTab] = useState<Tab>("standings");
   const [rules, setRules] = useState<Rules | null>(null);
@@ -280,12 +148,13 @@ export default function Wrtc2030Page() {
   const [eventFilter, setEventFilter] = useState("");
   const [youthOnly, setYouthOnly] = useState(false);
 
-  // Simulator state
-  const [simCall, setSimCall] = useState("");
-  const [simQa, setSimQa] = useState("");
-  const [projections, setProjections] = useState<ProjectedEvent[]>([]);
-  const [simResult, setSimResult] = useState<SimulationResult | null>(null);
-  const [simulating, setSimulating] = useState(false);
+  const [simCall, setSimCall] = useState(() => {
+    try {
+      return localStorage.getItem("wrtc-sim-call") || "N4ML";
+    } catch {
+      return "N4ML";
+    }
+  });
 
   // Youth roster editor
   const [youthCall, setYouthCall] = useState("");
@@ -340,9 +209,6 @@ export default function Wrtc2030Page() {
         const data = await apiJson<StandingsResponse>(`/standings?${params}`, { signal: controller.signal });
         if (controller.signal.aborted) return;
         setStandings(data);
-        if (data.operators.length) {
-          setSimCall((prev) => prev || data.operators[0].operator_call);
-        }
       } catch (err) {
         if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "Failed to load standings");
       } finally {
@@ -367,57 +233,6 @@ export default function Wrtc2030Page() {
     for (const ev of rules?.events ?? []) map.set(ev.id, ev);
     return map;
   }, [rules]);
-
-  const runSimulation = useCallback(async () => {
-    if (!simCall.trim()) return;
-    setSimulating(true);
-    setError(null);
-    try {
-      const payload = {
-        operator_call: simCall.trim().toUpperCase(),
-        home_qa: simQa || undefined,
-        source: sourceFilter,
-        projected_events: projections.map((p) => ({
-          event_id: p.event_id,
-          qa: p.qa || simQa || undefined,
-          power: p.power,
-          is_assisted: p.is_assisted,
-          is_multi_op: p.is_multi_op,
-          ...(p.mode === "raw" && p.raw_score.trim()
-            ? { raw_score: Number(p.raw_score) }
-            : { percent_of_leader: Number(p.percent_of_leader) }),
-        })),
-      };
-      const result = await apiJson<SimulationResult>("/simulate", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      });
-      setSimResult(result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Simulation failed");
-    } finally {
-      setSimulating(false);
-    }
-  }, [projections, simCall, simQa, sourceFilter]);
-
-  const addProjection = () => {
-    if (!rules || rules.events.length === 0) return;
-    const used = new Set(projections.map((p) => p.event_id));
-    const nextEvent = rules.events.find((e) => !used.has(e.id)) ?? rules.events[0];
-    setProjections((prev) => [
-      ...prev,
-      {
-        event_id: nextEvent.id,
-        qa: "",
-        power: "HIGH",
-        is_assisted: false,
-        is_multi_op: false,
-        mode: "percent",
-        percent_of_leader: 92,
-        raw_score: "",
-      },
-    ]);
-  };
 
   const triggerRefresh = async (eventId?: string, source: "both" | "raw_3830" | "final_sponsor" = "both") => {
     setRefreshing(true);
@@ -730,7 +545,6 @@ export default function Wrtc2030Page() {
                             className="wrtc-btn"
                             onClick={() => {
                               setSimCall(op.operator_call);
-                              setSimQa(op.home_qa === "UNKNOWN" ? "" : op.home_qa);
                               setTab("simulator");
                             }}
                           >
@@ -753,207 +567,12 @@ export default function Wrtc2030Page() {
         )}
 
         {rules && tab === "simulator" && (
-          <div className="wrtc-sim-grid">
-            <div className="wrtc-card">
-              <h2>Performance Over Time Simulator</h2>
-              <p className="wrtc-sub">
-                Model what-if scores for any callsign across remaining qualifying events in their Qualification Area (or out-of-area) and see how rank, cutoff gap, and youth standing change.
-              </p>
-              <div className="wrtc-controls">
-                <label>
-                  Operator Callsign
-                  <input
-                    value={simCall}
-                    onChange={(e) => setSimCall(e.target.value.toUpperCase())}
-                    placeholder="e.g. N4ML"
-                  />
-                </label>
-                <label>
-                  Home QA
-                  <select value={simQa} onChange={(e) => setSimQa(e.target.value)}>
-                    <option value="">Auto (from scores or callsign)</option>
-                    {rules.qualification_areas.map((a) => (
-                      <option key={a.code} value={a.code}>{a.code} — {a.name}</option>
-                    ))}
-                  </select>
-                </label>
-                <button className="wrtc-btn" onClick={addProjection} style={{ marginTop: 16 }}>
-                  + Add Event Projection
-                </button>
-                <button
-                  className="wrtc-btn wrtc-btn-primary"
-                  onClick={() => void runSimulation()}
-                  disabled={simulating || !simCall.trim()}
-                  style={{ marginTop: 16 }}
-                >
-                  {simulating ? "Simulating…" : "Run Simulation"}
-                </button>
-              </div>
-
-              <div className="wrtc-proj-list">
-                {projections.map((proj, idx) => (
-                  <div className="wrtc-proj-row" key={`${proj.event_id}-${idx}`}>
-                    <select
-                      value={proj.event_id}
-                      onChange={(e) =>
-                        setProjections((prev) =>
-                          prev.map((p, i) => (i === idx ? { ...p, event_id: e.target.value } : p)),
-                        )
-                      }
-                    >
-                      {rules.events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>{ev.date.slice(0, 7)} · {ev.name}</option>
-                      ))}
-                    </select>
-                    <select
-                      value={proj.power}
-                      onChange={(e) =>
-                        setProjections((prev) =>
-                          prev.map((p, i) => (i === idx ? { ...p, power: e.target.value as ProjectedEvent["power"] } : p)),
-                        )
-                      }
-                    >
-                      <option value="HIGH">HP</option>
-                      <option value="LOW">LP</option>
-                      <option value="QRP">QRP</option>
-                    </select>
-                    <select
-                      value={proj.mode}
-                      onChange={(e) =>
-                        setProjections((prev) =>
-                          prev.map((p, i) => (i === idx ? { ...p, mode: e.target.value as ProjectedEvent["mode"] } : p)),
-                        )
-                      }
-                    >
-                      <option value="percent">% of leader</option>
-                      <option value="raw">Raw score</option>
-                    </select>
-                    {proj.mode === "percent" ? (
-                      <input
-                        type="number"
-                        min={0}
-                        max={130}
-                        value={proj.percent_of_leader}
-                        onChange={(e) =>
-                          setProjections((prev) =>
-                            prev.map((p, i) => (i === idx ? { ...p, percent_of_leader: Number(e.target.value) } : p)),
-                          )
-                        }
-                        aria-label="Percent of area leader"
-                      />
-                    ) : (
-                      <input
-                        type="number"
-                        min={0}
-                        value={proj.raw_score}
-                        placeholder="Raw score"
-                        onChange={(e) =>
-                          setProjections((prev) =>
-                            prev.map((p, i) => (i === idx ? { ...p, raw_score: e.target.value } : p)),
-                          )
-                        }
-                        aria-label="Projected raw score"
-                      />
-                    )}
-                    <label className="wrtc-checkbox" style={{ marginTop: 0 }}>
-                      <input
-                        type="checkbox"
-                        checked={proj.is_multi_op}
-                        onChange={(e) =>
-                          setProjections((prev) =>
-                            prev.map((p, i) => (i === idx ? { ...p, is_multi_op: e.target.checked } : p)),
-                          )
-                        }
-                      />
-                      M/O
-                    </label>
-                    <button
-                      className="wrtc-btn"
-                      onClick={() => setProjections((prev) => prev.filter((_, i) => i !== idx))}
-                      aria-label="Remove projection"
-                    >
-                      ×
-                    </button>
-                  </div>
-                ))}
-                {projections.length === 0 && (
-                  <p className="wrtc-sub" style={{ margin: 0 }}>
-                    No projected events added yet. Click &ldquo;+ Add Event Projection&rdquo; or run with zero projections to view the operator&apos;s current timeline.
-                  </p>
-                )}
-              </div>
-
-              {simResult && (
-                <div style={{ marginTop: 20 }}>
-                  <TimelineChart timeline={simResult.timeline} />
-                </div>
-              )}
-            </div>
-
-            <div className="wrtc-card">
-              <h2>Simulation Summary</h2>
-              {!simResult ? (
-                <p className="wrtc-sub">Run a simulation to compare baseline vs. projected standing in the selected QA.</p>
-              ) : (
-                <>
-                  <div className="wrtc-kpis" style={{ gridTemplateColumns: "1fr 1fr" }}>
-                    <div className="wrtc-kpi">
-                      <small>Simulated Total</small>
-                      <strong>{simResult.simulated?.total_points.toFixed(1) ?? "0.0"}</strong>
-                      <span className={simResult.delta_points >= 0 ? "wrtc-pos" : "wrtc-neg"}>
-                        {simResult.delta_points >= 0 ? "+" : ""}{simResult.delta_points.toFixed(1)} vs baseline
-                      </span>
-                    </div>
-                    <div className="wrtc-kpi">
-                      <small>{simResult.home_qa} Rank</small>
-                      <strong>#{simResult.simulated?.qa_rank ?? "—"}</strong>
-                      <span>
-                        {simResult.delta_rank !== null
-                          ? `${simResult.delta_rank >= 0 ? "+" : ""}${simResult.delta_rank} places`
-                          : "New entry"}
-                      </span>
-                    </div>
-                  </div>
-                  <h3>{simResult.home_qa} Leaderboard</h3>
-                  <div className="wrtc-table-wrap">
-                    <table className="wrtc-table">
-                      <thead>
-                        <tr>
-                          <th>Rank</th>
-                          <th>Callsign</th>
-                          <th className="wrtc-right">Points</th>
-                          <th className="wrtc-right">Status</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {simResult.qa_peers.map((peer) => (
-                          <tr
-                            key={peer.operator_call}
-                            style={peer.operator_call === simResult.operator_call ? { background: "#fff1e4" } : undefined}
-                          >
-                            <td className="wrtc-mono">#{peer.qa_rank}</td>
-                            <td className="wrtc-mono"><strong>{peer.operator_call}</strong></td>
-                            <td className="wrtc-right wrtc-mono">{peer.total_points.toFixed(1)}</td>
-                            <td className="wrtc-right">
-                              {peer.standard_qualifier ? (
-                                <span className="wrtc-badge wrtc-badge-std">Qualifies</span>
-                              ) : peer.youth_qualifier ? (
-                                <span className="wrtc-badge wrtc-badge-youth">Youth</span>
-                              ) : (
-                                <span className="wrtc-mono">
-                                  {peer.gap_to_cutoff !== null ? peer.gap_to_cutoff.toFixed(1) : "—"}
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </div>
-          </div>
+          <Simulator key={simCall} rules={rules} call={simCall} onCall={(call) => {
+            setSimCall(call);
+            try {
+              localStorage.setItem("wrtc-sim-call", call);
+            } catch { /* Private browsing */ }
+          }} />
         )}
 
         {rules && standings && tab === "youth" && (
