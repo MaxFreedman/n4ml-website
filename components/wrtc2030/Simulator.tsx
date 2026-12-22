@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { apiJson } from "./api";
 import { DistributionChart, SeasonPath } from "./SimCharts";
 import { compact, number, percentText } from "./format";
+import MathNotes from "./MathNotes";
 import SeasonRace from "./SeasonRace";
 import { CategoryMap, GamePlan, SolarCard } from "./AdvicePanels";
 import { advise, areaName, multiStrength, type Outlook, overallStrength, type Settings } from "./advisor";
@@ -394,6 +395,8 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           {forecast.race === "YOUTH" && " Youth rivals were flagged by contest sponsors or 3830 in the last two seasons; their ages on 20 December 2026 are not verified."}
         </p>
       </section>
+
+      <MathNotes outlook={outlook} benchmarks={benchmarks} area={settings.area} doubt={doubt} advice={advice.find((a) => advised[a.event.id].on && a.raw > 0)} />
     </>
   );
 }
