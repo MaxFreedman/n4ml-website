@@ -47,7 +47,7 @@ with tempfile.TemporaryDirectory() as temporary:
                 time.sleep(0.1)
         else:
             raise RuntimeError('Nginx never became ready')
-        for path in ('/', '/projects/mb4x-radio-archive/', '/projects/wrtc2030/'):
+        for path in ('/', '/projects/mb4x-radio-archive/', '/projects/wrtc2030/', '/whitepapers/wrtc-2030-forecast/'):
             with get(path) as response:
                 assert response.status == 200
                 assert 'text/html' in response.headers['Content-Type']

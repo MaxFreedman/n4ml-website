@@ -46,6 +46,10 @@ export default defineConfig(({ mode }) => {
             process.cwd(),
             "projects/wrtc2030/index.html",
           ),
+          forecastPaper: resolve(
+            process.cwd(),
+            "whitepapers/wrtc-2030-forecast/index.html",
+          ),
         },
       },
     },

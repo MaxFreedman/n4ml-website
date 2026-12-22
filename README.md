@@ -7,8 +7,13 @@ Max Freedman's personal radio website, prepared for a small Debian VPS. This rep
 - `/` — personal home and projects
 - `/projects/wrtc2030/` — live qualification standings and performance simulator
 - `/projects/mb4x-radio-archive/` — interactive MB4X IARU HF 2026 log and synchronized stereo recording
+- `/whitepapers/wrtc-2030-forecast/` — whitepaper on the simulator's accuracy
 
 The archive contains 4,606 contacts and eight browser-ready MP3 segments. Audio-activity correlation identified Radio 0 on the right channel and Radio 1 on the left. The player can solo either radio, preserve stereo, or mix both channels.
+
+Every p-value and interval in the whitepaper comes from `components/whitepapers/results.json`, written by
+`research/wrtc2030/inference.py`. To add a paper, give it a page under `whitepapers/`, an entry in `vite.config.ts`, a route
+in `src/main.tsx` and a line in the `whitepapers` list in `app/page.tsx`.
 
 ## Develop locally
 

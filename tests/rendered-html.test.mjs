@@ -23,6 +23,20 @@ test("static export contains the personal home and MB4X project", async () => {
   assert.doesNotMatch(home + archive + wrtc, /maxfreedman\.github\.io/i);
 });
 
+test("the first whitepaper ships, is linked from home, and quotes its own results", async () => {
+  const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+  const [html, home, paper, results] = await Promise.all([read("../dist/whitepapers/wrtc-2030-forecast/index.html"), read("../app/page.tsx"),
+    read("../components/whitepapers/ForecastPaper.tsx"), read("../components/whitepapers/results.json").then(JSON.parse)]);
+  assert.match(html, /<title>Who will qualify for WRTC 2030\?/);
+  assert.match(home, /href: "\/whitepapers\/wrtc-2030-forecast\/"/);
+  // The abstract is prose, so rerunning the study must not leave it behind.
+  const [first, , ranking] = results.tests;
+  const said = (value) => `${(value * 100).toFixed(0)}%`;
+  assert.ok(paper.includes(`had ${said(first.effect)} less log loss`) && paper.includes(`<i>p</i> = ${first.holm.toFixed(3)})`));
+  assert.ok(paper.includes(`and ${said(ranking.effect)} less than a ranking`) && paper.includes(`<i>p</i> = ${ranking.holm.toFixed(3)})`));
+  assert.equal(results.tests.filter((t) => t.holm < 0.05).length, 8);
+});
+
 test("contact index and audio timeline stay aligned", async () => {
   const [contactData, manifest, page] = await Promise.all([
     readFile(new URL("../public/data/contacts.json", import.meta.url), "utf8").then(JSON.parse),

@@ -1,5 +1,5 @@
 // Plans made on results through 2024, scored against the real top scores of 2025 and 2026.
-import { Advisor, before2025, Engine, limits, load, mean, seeded } from "./common.mjs";
+import { Advisor, before2025, Engine, limits, load, mean, save, seeded } from "./common.mjs";
 
 const benchmarks = load("benchmarks"), outlooks = load("outlooks"), rules = load("rules"), model = before2025();
 const next = seeded(11);
@@ -30,7 +30,7 @@ for (const window of load("windows").filter((w) => w.Y === 2024 && w.line > 0)) 
       // The same contest-to-contest scatter the simulator assumes.
       const actual = mean(Array.from({ length: 200 }, () => entered.map(([p, share]) => p * Math.min(1, share * Math.exp(0.25 * bell())))
         .sort((a, b) => b - a).slice(0, 10).reduce((a, b) => a + b, 0)));
-      if (entered.length >= 12) seasons.push({ strength, forecast: Engine.quantile(totals, 0.5), actual });
+      if (entered.length >= 12) seasons.push({ area, strength, forecast: Engine.quantile(totals, 0.5), actual });
     }
   }
 }
@@ -39,10 +39,12 @@ for (const strength of [30, 50, 70, 90]) {
   console.log(`season at ${strength}%: forecast ${mean(s.map((x) => x.forecast)).toFixed(0)}, actual ${mean(s.map((x) => x.actual)).toFixed(0)}, ${s.length} areas`);
 }
 
+const contests = [];
 const events = [...new Map(rules.events.map((e) => [Engine.familyOf(e.id), e])).values()];
 for (const strength of [30, 50, 75, 95]) {
   const earned = {};
-  const note = (name, value) => (earned[name] ??= []).push(value);
+  let row;
+  const note = (name, value) => { (earned[name] ??= []).push(value); row[name] = value; };
   for (const base of Object.values(outlooks)) for (const area of Object.keys(base.tops)) for (const e of events) for (const year of [2025, 2026]) {
     const family = Engine.familyOf(e.id), editions = base.tops[area][family] ?? {}, actual = editions[year];
     const past = Object.fromEntries(Object.entries(editions).filter(([y]) => y < year));
@@ -58,9 +60,11 @@ for (const strength of [30, 50, 75, 95]) {
       const raw = strength / 100 * actual.max.SOA_HP * (category.endsWith("LP") ? Advisor.powerFactor(outlook, area, event) : 1);
       return points(area, family, category) * Math.min(1, raw / (actual.max[category] || raw));
     };
+    contests.push(row = { area, strength });
     note("planner", earns(Advisor.choose(options, false).category));
     for (const category of ["SOA_HP", "SO_HP", "SO_LP"]) note(category, earns(category));
     note("hindsight", Math.max(...["SOA_HP", "SO_HP", "SOA_LP", "SO_LP"].map(earns)));
   }
   console.log(`points a contest at ${strength}%: ${Object.entries(earned).map(([k, v]) => `${k} ${mean(v).toFixed(0)}`).join(", ")} (${earned.planner.length} contests)`);
 }
+save("seasons", { seasons, contests });

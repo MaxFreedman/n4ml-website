@@ -1,3 +1,4 @@
+import SiteHeader from "./SiteHeader";
 import Station from "./Station";
 import "./home.css";
 
@@ -24,28 +25,21 @@ const projects = [
   },
 ];
 
+const whitepapers = [
+  {
+    title: "Who will qualify for WRTC 2030?",
+    summary: "I tested whether 18 years of contest results can predict who earns a place, what running low power really costs, and how far to trust the answer.",
+    note: "December 2026 · 818,448 results · Code included",
+    href: "/whitepapers/wrtc-2030-forecast/",
+  },
+];
+
 export default function HomePage() {
   return (
     <div className="n4-home">
       <a className="n4-skip" href="#content">Skip to content</a>
 
-      <header className="n4-header">
-        <div className="n4-container n4-header-inner">
-          <a className="n4-brand" href="/" aria-label="Max Freedman, N4ML — home">
-            <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-              <path d="M12 31l6-17 6 17m-10-4h8M12 18a8 8 0 0 1 0-11m12 11a8 8 0 0 0 0-11M8 22A14 14 0 0 1 8 3m20 19a14 14 0 0 0 0-19"/>
-              <circle cx="18" cy="13" r="2" fill="currentColor"/>
-            </svg>
-            <strong>N4ML</strong>
-            <span>Max Freedman</span>
-          </a>
-          <nav className="n4-nav" aria-label="Main navigation">
-            <a href="#projects">Projects</a>
-            <a href="#about">About</a>
-            <a href="#elsewhere">Elsewhere</a>
-          </nav>
-        </div>
-      </header>
+      <SiteHeader />
 
       <main id="content" tabIndex={-1}>
         <section className="n4-hero n4-container" aria-labelledby="intro-title">
@@ -81,6 +75,19 @@ export default function HomePage() {
               </article>
             ))}
           </div>
+        </section>
+
+        <section className="n4-papers n4-container" id="whitepapers" aria-labelledby="papers-title">
+          <div className="n4-section-heading"><h2 id="papers-title">Whitepapers</h2></div>
+          {whitepapers.map((paper) => (
+            <article className="n4-paper" key={paper.href}>
+              <h3><a href={paper.href}>{paper.title}</a></h3>
+              <div>
+                <p>{paper.summary}</p>
+                <span className="n4-project-note">{paper.note}</span>
+              </div>
+            </article>
+          ))}
         </section>
 
         <section className="n4-about" id="about" aria-labelledby="about-title">

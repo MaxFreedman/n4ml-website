@@ -4,11 +4,12 @@ Compares the same operator, contest and area at most two years apart, minus the 
 operators who kept the same power. Going down and going back up should agree.
 """
 import collections
+import json
 import math
 
 import numpy as np
 
-from common import MONTH, flux, mode, region, rows
+from common import DATA, MONTH, flux, mode, region, rows
 
 rng = np.random.default_rng(1)
 entries = collections.defaultdict(list)
@@ -31,6 +32,10 @@ for (f, r, y1, y2), v in pairs.items():
         if p1 != p2:
             switches[mode(f), r, p1 == "HP"].append((after - before - drift, o, f, y1, y2))
 
+FLUX = flux()
+(DATA / "switches.json").write_text(json.dumps([
+    [m, r, down, x[0] if down else -x[0], x[1], x[4], FLUX.get(f"{x[4]}-{MONTH[x[2]]}")] for (m, r, down), v in switches.items() for x in v]))
+
 
 def median(d):
     d = np.array(d)
@@ -44,7 +49,6 @@ for m in ("cw", "ssb", "mixed"):
         print(f"{m:6} {r:4} {math.exp(a):.2f} ± {sa:.2f}  {math.exp(b):.2f} ± {sb:.2f}  {math.exp((a + b) / 2):.2f}  "
               f"{len(switches[m, r, True])}/{len(switches[m, r, False])}")
 
-FLUX = flux()
 print("\nshare kept, by solar flux in the later year")
 for m in ("cw", "ssb"):
     v = np.array([(FLUX.get(f"{x[4]}-{MONTH[x[2]]}", 0), x[0] if down else -x[0])

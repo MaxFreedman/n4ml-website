@@ -106,3 +106,5 @@ shift = A[:, 2] * A[:, 3] / (A[:, 3] + 2)
 gain = float(shift[fit] @ A[fit, 1] / (shift[fit] @ shift[fit]))
 print(f"mode offset: gain {gain:.2f}, held-out spread {spread(A[held, 1]):.3f} without it, {spread(A[held, 1] - gain * shift[held]):.3f} with it")
 (DATA / "strength.json").write_text(json.dumps({"bins": [b[1] for b in BINS], "coef": coef, "sd": sd, "mode": {"gain": round(gain, 2), "prior": 2}}))
+(DATA / "strength-tests.json").write_text(json.dumps([
+    [c[1], c[0], len(c[2]), c[4][1], float(p), float(y)] for c, p, y in zip(cycles, P, Y) if c[0] >= 2021]))

@@ -1,8 +1,10 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 export * as Engine from "../../components/wrtc2030/simEngine.ts";
 export * as Advisor from "../../components/wrtc2030/advisor.ts";
 
 export const load = (name) => JSON.parse(readFileSync(new URL(`data/${name}.json`, import.meta.url)));
+/** Raw outcomes, for the tests in inference.py. */
+export const save = (name, value) => writeFileSync(new URL(`data/${name}.json`, import.meta.url), JSON.stringify(value));
 export const shipped = JSON.parse(readFileSync(new URL("../../services/wrtc2030/data/model.json", import.meta.url)));
 /** The shipped model with its score forecasts refitted on results through 2024. */
 export const before2025 = () => ({ ...shipped, ...load("score-model-2024") });

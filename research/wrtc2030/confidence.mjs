@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import * as path from "node:path";
-import { Advisor, Engine, load, mean, seeded, shipped } from "./common.mjs";
+import { Advisor, Engine, load, mean, save, seeded, shipped } from "./common.mjs";
 
 const API = process.env.WRTC2030_API_URL || "http://127.0.0.1:8787";
 const FIRST = "67c21fb"; // The commit before the measured model.
@@ -48,3 +48,4 @@ for (const { code } of rules.qualification_areas) {
   }
 }
 console.log(`${rows.length} operators: first version ${mean(rows.map((r) => r[0])).toFixed(0)}%, this version ${mean(rows.map((r) => r[1])).toFixed(0)}%, higher for ${rows.filter((r) => r[1] > r[0]).length}`);
+save("confidence", rows);
