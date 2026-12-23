@@ -72,15 +72,15 @@ export default function ForecastPaper() {
               <h2>Abstract</h2>
               <p><b>Background.</b> The World Radiosport Team Championship (WRTC) picks most team leaders by their ten best contest results over two years, compared within 29 areas. Operators must choose contests and categories without knowing what a place will cost.</p>
               <p><b>Methods.</b> I scored 818,448 official results from 2008 to 2026 under the 2030 rules and used them to model winning scores, operator strength, the cost of low power and the behavior of rivals. The rival model was tuned on cycles through 2020 and graded on 5,800 forecasts from 2021 to 2026. Tests resample whole areas or operators, and ten comparisons share one Holm correction.</p>
-              <p><b>Results.</b> The odds had 17% less log loss than an earlier simulator (95% interval 11% to 22%, adjusted <i>p</i> = 0.002) and 9% less than a ranking from the previous cycle (3% to 14%, adjusted <i>p</i> = 0.011). The 80% range held the qualifying total in 88% of cases, up from 51%. Low power kept 54% to 71% of a high-power score. Eight of the ten comparisons were significant after correction. The planner did not beat always running low power for an operator at half the area&rsquo;s best score.</p>
-              <p><b>Conclusion.</b> Past results give well-calibrated odds for rivals. An individual&rsquo;s own strength remains the largest unknown, and no result here shows how operators will respond to the 2030 rules.</p>
+              <p><b>Results.</b> The model reduced log loss by 9% compared with predicting qualification from the previous cycle&rsquo;s ranking alone (95% interval 3% to 14%, adjusted <i>p</i> = 0.011). The predicted 80% range contained the qualifying total in 88% of cases. Operators switching to low power retained 54% to 71% of their high-power score, depending on region and mode. At half the area&rsquo;s best score, the planner offered no clear advantage over always using low power.</p>
+              <p><b>Conclusion.</b> Contest history helps estimate both the competition for a place and the points a plan might earn. Personal odds depend heavily on how well an operator&rsquo;s record reflects a full effort. The study cannot predict how operators will adapt to the 2030 rules.</p>
               <p className="wp-keywords"><b>Keywords:</b> amateur radio, contesting, WRTC, probabilistic forecasting, calibration, Monte Carlo simulation</p>
             </section>
 
             <section id="introduction">
               <h2>1. Introduction</h2>
               <p>WRTC 2030 qualification compares operators within 29 areas. A result earns points for how close it came to the area&rsquo;s best score in that category, multiplied by the contest&rsquo;s value and a category weight. The ten best results count.<Cite n={1} /> The total needed for a place is unknown until the last contest is scored.</p>
-              <p>An earlier version of the <a href="/projects/wrtc2030/">N4ML simulator</a> assumed that rivals would repeat their past form, and guessed at how well it knew each operator. This paper replaces those guesses with measurements and asks four questions:</p>
+              <p>An operator choosing between high and low power faces a trade-off. Low power usually reduces the contest score, but it can also lower the score used for comparison. To find out which choice gives the operator a better chance of qualifying, I simulate two years of contests for the operator and the rest of the field. I evaluate the approach with four questions.</p>
               <ol>
                 <li>Do the simulated odds for rivals match what happens, and do they beat simpler methods?</li>
                 <li>How well can the total needed for a place be forecast?</li>
@@ -103,7 +103,7 @@ export default function ForecastPaper() {
               <h3>3.1 Winning scores</h3>
               <p>For each contest, region and power level, I regressed the log of the area&rsquo;s top scores on log solar flux, comparing each area with itself and allowing for a trend and the 2020 and 2021 seasons. Past top scores are then moved to the flux expected for the coming contest:</p>
               <Formula n={1}><i>Ŝ</i> = exp( Σ<sub>k</sub> <i>w<sub>k</sub></i> [ ln <i>S<sub>k</sub></i> + <i>b</i> ln(<i>F</i> / <i>F<sub>k</sub></i>) ] ), &nbsp; <i>w<sub>k</sub></i> ∝ 0.8<sup>age</sup></Formula>
-              <p>Here <i>S<sub>k</sub></i> is a past top score, <i>F<sub>k</sub></i> its flux and <i>b</i> the fitted exponent. The simulator then gives 70% weight to this figure and 30% to the region&rsquo;s usual gap between categories.</p>
+              <p>Here <i>S<sub>k</sub></i> is a past top score, <i>F<sub>k</sub></i> its flux and <i>b</i> the fitted exponent. The model then gives 70% weight to this figure and 30% to the region&rsquo;s usual gap between categories.</p>
 
               <h3>3.2 Operator strength</h3>
               <p>Strength is a high-power score as a share of the area&rsquo;s best. For 30,867 operator-cycles by 7,985 operators, a robust linear regression<Cite n={3} /> predicts log strength over the next two years from the last four: top results, recent results, team results and how many of each. Outcomes are the average of the best two thirds of results, for operators with at least eight. There are six models, one for each range of solo results on record.</p>
@@ -113,13 +113,13 @@ export default function ForecastPaper() {
               <Formula n={2}>ln(share kept) = median( Δ ln <i>S</i> | switched ) − median( Δ ln <i>S</i> | stayed )</Formula>
               <p>Moves down and moves back up give two separate estimates of the same quantity, with the sign reversed for moves up. Agreement between them is a check on the method.</p>
 
-              <h3>3.4 Rivals</h3>
-              <p>Each simulated rival repeats results drawn from their own last four years. Their whole cycle also varies in activity <i>A</i> and form <i>Q</i>:</p>
+              <h3>3.4 How often rivals enter and how well they score</h3>
+              <p>A rival who has more time for radio may enter several extra contests in the same season. A station upgrade may lift scores across the whole cycle. To capture these patterns, I draw contest results from each rival&rsquo;s last four years and let two factors vary across simulated cycles. Activity <i>A</i> changes how often the rival enters. Form <i>Q</i> scales the scores they earn.</p>
               <Formula n={3}><i>P</i>(enter) = 1 − (1 − <i>c</i>)<sup>1.3<i>A</i></sup>, &nbsp; <i>A</i> = <i>R</i> exp(3<i>τ</i> + 1.3<i>uz</i><sub>1</sub>), &nbsp; <i>Q</i> = exp(<i>τ</i> + 0.6<i>uz</i><sub>2</sub>)</Formula>
               <p>The usual chance of entering is <i>c</i>. The shared drift <i>τ</i> has standard deviation 0.1, and <i>z</i><sub>1</sub> and <i>z</i><sub>2</sub> are standard normal draws. With probability 0.35<i>u</i> an operator steps back and <i>R</i> = 0.15; otherwise <i>R</i> = 1. The factor <i>u</i> is the square root of the share of contests an operator skipped, so consistent operators vary less. The settings had the lowest log loss of 72 combinations tried on the cycles from 2015 to 2020.</p>
 
               <h3>3.5 Your odds and confidence</h3>
-              <p>A plan takes the best-paying category in each contest and fills a chosen number of contests with the highest forecasts. One thousand simulated seasons then apply every limit in the rules. The odds are the share of seasons in which the plan beats the total needed. The simulator reports confidence as</p>
+              <p>A plan takes the best-paying category in each contest and fills a chosen number of contests with the highest forecasts. One thousand simulated seasons then apply every limit in the rules. The odds are the share of seasons in which the plan beats the total needed. I define confidence as</p>
               <Formula n={4}>confidence = 100% − ( <i>q</i><sub>0.9</sub> − <i>q</i><sub>0.1</sub> )</Formula>
               <p>where <i>q</i> are quantiles of the odds over 25 combinations of strength and low-power skill, spread by the errors measured in this paper. This is a measure of how steady the odds are. It is not a statistical confidence level.</p>
 
@@ -127,7 +127,7 @@ export default function ForecastPaper() {
               <Table number={2} title="Which years fitted each part, and which graded it" head={["Part", "Fitted on", "Graded on"]} rows={[
                 ["Rival settings", "2015–2020", "2021–2026"], ["Operator strength", "Outcomes through 2020", "Outcomes 2022–2026"], ["Category and season plans", "Results through 2024", "2025–2026"], ["Low-power cost", "2008–2026", "Agreement of the two directions"]]} />
               <p>Rival odds are graded by log loss and the Brier score,<Cite n={4} /> both of which reward honest probabilities.<Cite n={5} /> Log loss is the average of −ln(<i>p</i>) for those who took a place and −ln(1 − <i>p</i>) for those who did not, with <i>p</i> held between 0.002 and 0.995. A calibration slope<Cite n={6} /> of 1 means the odds are neither too bold nor too timid.</p>
-              <p>Two simple methods set the bar. One gives everyone the same odds. The other uses only an operator&rsquo;s rank in the previous cycle, in a logistic regression fitted on the same tuning years.</p>
+              <p>I compare the forecasts with three alternatives. The simplest assigns everyone the same probability. The second uses only the previous cycle&rsquo;s rank, with a logistic regression fitted on the tuning years. The third draws results from each rival&rsquo;s record but keeps their entry probabilities and form fixed across cycles. Individual contests still vary. This last comparison tests whether modeling changes across a whole cycle improves the forecasts.</p>
 
               <h3>3.7 Statistical tests</h3>
               <p>Rivals in one area compete for the same places, and test cycles overlap. Treating 5,800 forecasts as independent would overstate the evidence. The area is therefore the unit of analysis (<i>n</i> = 29), or the operator where results are individual.</p>
@@ -147,16 +147,17 @@ export default function ForecastPaper() {
                 note="Negative percentages are reductions in error or spread. The last two rows are WRTC points a contest. With 100,000 draws, sign-flip p-values below 0.0001 are not told apart." />
 
               <h3>4.1 Odds for rivals</h3>
-              <p>The first simulator was overconfident. Rivals it gave about 68% took a place 41% of the time, and it did worse on log loss than simply ranking operators by their last cycle. The new model beats both.</p>
-              <Table number={4} title="Accuracy of rival odds, 2021 to 2026" head={["Method", "Log loss", "Brier score"]} rows={results.models.map(([name, loss, brier]) => [name === "This simulator" ? <b key="b">This model</b> : name, Number(loss).toFixed(4), Number(brier).toFixed(4)])}
+              <p>In one group of 44 forecasts, the average predicted chance of qualifying was 68%. Operators qualified in 34 of those cases (77%). Figure 1 shows how closely the forecasts matched outcomes across the full range of odds. The top band contains only seven forecasts, so a single outcome changes the observed rate by about 14 percentage points.</p>
+              <p>Allowing activity and form to vary across cycles reduced log loss by 17% compared with keeping them fixed (95% interval 11% to 22%, adjusted <i>p</i> = 0.002).</p>
+              <Table number={4} title="Accuracy of rival odds, 2021 to 2026" head={["Method", "Log loss", "Brier score"]} rows={results.models.map(([name, loss, brier]) => [name === "Variable activity and form" ? <b key="b">{name}</b> : name, Number(loss).toFixed(4), Number(brier).toFixed(4)])}
                 note="Lower is better. 5,800 forecasts in 145 area cycles. Of the 250 places, 17 went to operators who were not among the rivals tracked." />
               <Calibration />
-              <p>The calibration slope rose from {calibration.first.slope.toFixed(2)} (95% interval {calibration.first.slope_interval.map((v) => v.toFixed(2)).join(" to ")}) to {calibration.ours.slope.toFixed(2)} ({calibration.ours.slope_interval.map((v) => v.toFixed(2)).join(" to ")}). The new slope does not differ detectably from 1 (<i>p</i> = {calibration.ours.p.toFixed(2)}). Given one operator who took a place and one who did not, the model ranks them correctly {(results.auc.ours * 100).toFixed(0)}% of the time, against {(results.auc.first * 100).toFixed(0)}% before.</p>
+              <p>The calibration slope was {calibration.ours.slope.toFixed(2)} (95% interval {calibration.ours.slope_interval.map((v) => v.toFixed(2)).join(" to ")}), consistent with a slope of 1 (<i>p</i> = {calibration.ours.p.toFixed(2)}). Given a randomly selected qualifier and nonqualifier, the model assigned higher odds to the qualifier {(results.auc.ours * 100).toFixed(0)}% of the time.</p>
 
               <h3>4.2 The total needed</h3>
               <Totals />
-              <p>Assuming last cycle&rsquo;s total misses by {whole(miss.last)} points (root mean square). The first simulator missed by {whole(miss.first)} and this model by {whole(miss.ours)}. That second gain has <i>p</i> = 0.027 alone but 0.054 after correction, so it is suggestive only.</p>
-              <p>The clear improvement is in the range. The 80% range held the actual total in {(coverage.first.share * 100).toFixed(0)}% of cases before and {(coverage.ours.share * 100).toFixed(0)}% now ({coverage.ours.interval.map((v) => `${(v * 100).toFixed(0)}%`).join(" to ")}). It is now slightly too wide: 88% differs from the intended 80% (<i>p</i> = {coverage.ours.p.toFixed(3)}).</p>
+              <p>The model predicted the qualifying total with a root mean square error of {whole(miss.ours)} points. Using the previous cycle&rsquo;s total gave an error of {whole(miss.last)} points. Holding activity and form fixed gave an error of {whole(miss.first)} points. The difference between the two simulations fell short of statistical significance after correction (adjusted <i>p</i> = 0.054).</p>
+              <p>Allowing activity and form to vary made the biggest difference to the forecast range. The share of qualifying totals inside the predicted 80% range rose from {(coverage.first.share * 100).toFixed(0)}% to {(coverage.ours.share * 100).toFixed(0)}% (95% interval {coverage.ours.interval.map((v) => `${(v * 100).toFixed(0)}%`).join(" to ")}). The range was slightly too wide, covering more than the intended 80% (<i>p</i> = {coverage.ours.p.toFixed(3)}).</p>
 
               <h3>4.3 Operator strength</h3>
               <p>In later years the regression explained {(results.strength.r2 * 100).toFixed(0)}% of the variance in log strength among operators with a solo record. Its average error was 7% smaller than carrying forward past results. Even so, one operator&rsquo;s forecast is loose unless the record is long.</p>
@@ -184,8 +185,8 @@ export default function ForecastPaper() {
                 note="Differences and tests group sub-areas into the 29 areas. Actual totals use real top scores, with the simulator’s own contest-to-contest scatter." />
               <p>Average forecasts were close for operators from 30% to 70%. At 90% strength the model was too low by about 90 points, a small but statistically clear bias. Single areas miss by much more than the average.</p>
 
-              <h3>4.7 Confidence went down</h3>
-              <p>For {confidence.n} operators drawn from all 29 areas, average confidence fell from {confidence.first.toFixed(0)}% to {confidence.ours.toFixed(0)}% (change {points(confidence.interval[0])} to {points(confidence.interval[1])} points, <i>p</i> {pValue(confidence.p)}). It rose for {confidence.higher} of them. The earlier figure assumed strength was known to within 20% to 45% on a log scale. The measured spread runs from 35% for strong operators with long records to 95% for those with one or two solo results.</p>
+              <h3>4.7 How sensitive are personal odds to strength?</h3>
+              <p>Across {confidence.n} operators drawn from all 29 areas, the mean confidence score was {confidence.ours.toFixed(0)}%. By equation 4, that corresponds to an average gap of {(100 - confidence.ours).toFixed(0)} percentage points between the low and high estimates of qualification odds. The measured spread in strength on a log scale ranged from 35% for strong operators with long records to 95% for those with only one or two solo results.</p>
             </section>
 
             <section id="robustness">
@@ -214,8 +215,8 @@ export default function ForecastPaper() {
 
             <section id="conclusion">
               <h2>7. Conclusion</h2>
-              <p>Contest history predicts rivals well enough to give calibrated odds, and better than last cycle&rsquo;s ranking does. It gives an honest range for the total needed, but not a precise figure. Low power costs the same operator roughly 30% to 45% of the score, so for most operators below about three quarters of the area&rsquo;s best, the weights and separate marks in the 2030 rules still favor it.</p>
-              <p>The way to sharper personal odds is more full-effort solo results on record, not more simulation. The next real test is the 2030 cycle itself, which these settings have not seen.</p>
+              <p>In historical contests, an operator&rsquo;s recent scores and participation predicted qualification more accurately than rank alone. Allowing rivals to have stronger or weaker seasons helped explain why the points needed for a place varied so much from cycle to cycle.</p>
+              <p>For operators scoring less than about three quarters of their area&rsquo;s best, the lower comparison score on low power often outweighed the loss of contest points. Near the top of the field, high power was more competitive. An operator can use the <a href="/projects/wrtc2030/">simulator</a> to compare those choices across a plausible range of personal strength. A plan that works across that range is a better guide than a single estimate of the odds.</p>
             </section>
 
             <section id="statements">

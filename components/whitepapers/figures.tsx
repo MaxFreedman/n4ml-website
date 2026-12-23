@@ -33,11 +33,11 @@ function Figure({ number, title, keys, height, label, rest, caption, draw, child
 
 export function Calibration() {
   const height = 360, left = 46, bottom = 46, top = 10, right = 12;
-  const series = [["First simulator", FIRST, results.bands.first], ["This model", OURS, results.bands.ours]] as const;
+  const series = [["Fixed activity and form", FIRST, results.bands.first], ["Variable activity and form", OURS, results.bands.ours]] as const;
   return (
-    <Figure number={1} title="Forecast odds against the share who took a place" keys={[[FIRST, "First simulator"], [OURS, "This model"]]} height={height}
-      label="Calibration of rival odds. The first simulator falls well below the diagonal; this model stays close to it." rest="Point at a dot for its numbers."
-      caption="Rival odds, 2021 to 2026. On the dashed line, odds match what happened. This model’s top dot rests on only 7 forecasts."
+    <Figure number={1} title="Forecast odds against the share who took a place" keys={[[FIRST, "Fixed activity and form"], [OURS, "Variable activity and form"]]} height={height}
+      label="Calibration of rival odds. Holding activity and form fixed overstates the chances of the strongest rivals." rest="Point at a dot for its numbers."
+      caption="Rival odds, 2021 to 2026. On the dashed line, odds match what happened. Points below the line indicate that the model overestimated qualification chances."
       draw={(width, tell) => {
         const x = (v: number) => left + v * (width - left - right), y = (v: number) => height - bottom - v * (height - bottom - top);
         return <>
@@ -54,7 +54,7 @@ export function Calibration() {
         </>;
       }}>
       <table>
-        <thead><tr><th>Forecast band</th><th>First: odds</th><th>Result</th><th>n</th><th>This: odds</th><th>Result</th><th>n</th></tr></thead>
+        <thead><tr><th>Forecast band</th><th>Fixed odds</th><th>Result</th><th>n</th><th>Variable odds</th><th>Result</th><th>n</th></tr></thead>
         <tbody>{BANDS.map((band, i) => <tr key={band}><td>{band}</td>{[results.bands.first[i], results.bands.ours[i]].map(([p, won, n], k) => [
           <td key={`${k}p`}>{percent(p)}</td>, <td key={`${k}w`}>{percent(won)}</td>, <td key={`${k}n`}>{whole(n)}</td>,
         ])}</tr>)}</tbody>

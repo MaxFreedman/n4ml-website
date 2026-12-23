@@ -29,11 +29,11 @@ test("the first whitepaper ships, is linked from home, and quotes its own result
     read("../components/whitepapers/ForecastPaper.tsx"), read("../components/whitepapers/results.json").then(JSON.parse)]);
   assert.match(html, /<title>Who will qualify for WRTC 2030\?/);
   assert.match(home, /href: "\/whitepapers\/wrtc-2030-forecast\/"/);
-  // The abstract is prose, so rerunning the study must not leave it behind.
-  const [first, , ranking] = results.tests;
+  // The abstract and results are prose, so rerunning the study must not leave it behind.
+  const [fixed, , ranking] = results.tests;
   const said = (value) => `${(value * 100).toFixed(0)}%`;
-  assert.ok(paper.includes(`had ${said(first.effect)} less log loss`) && paper.includes(`<i>p</i> = ${first.holm.toFixed(3)})`));
-  assert.ok(paper.includes(`and ${said(ranking.effect)} less than a ranking`) && paper.includes(`<i>p</i> = ${ranking.holm.toFixed(3)})`));
+  assert.ok(paper.includes(`reduced log loss by ${said(fixed.effect)} compared with keeping them fixed`) && paper.includes(`<i>p</i> = ${fixed.holm.toFixed(3)})`));
+  assert.ok(paper.includes(`reduced log loss by ${said(ranking.effect)} compared with predicting qualification`) && paper.includes(`<i>p</i> = ${ranking.holm.toFixed(3)})`));
   assert.equal(results.tests.filter((t) => t.holm < 0.05).length, 8);
 });
 

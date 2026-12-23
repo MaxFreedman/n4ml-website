@@ -65,7 +65,7 @@ def column(run, key):
 
 first, ours = graded["first"], graded["ours"]
 cycles = column(ours, "cycles")
-for key, claim in (("logLoss", "Rival odds beat the first version (log loss)"), ("brier", "Rival odds beat the first version (Brier score)")):
+for key, claim in (("logLoss", "Varying activity and form improves rival odds (log loss)"), ("brier", "Varying activity and form improves rival odds (Brier score)")):
     a, b = column(first, key), column(ours, key)
     compare(claim, "areas", a - b, ratio_drop(a, b), bootstrap(ratio_drop, a, b), "less error")
 
@@ -108,8 +108,8 @@ compare("Rival odds beat last cycle’s ranking alone (log loss)", "areas", a - 
 forecasts = len(test)
 models = [["Same odds for everyone", base_loss.sum() / forecasts, base_brier.sum() / forecasts],
           ["Last cycle’s ranking only", rank_loss.sum() / forecasts, rank_brier.sum() / forecasts],
-          ["First simulator", column(first, "logLoss").sum() / forecasts, column(first, "brier").sum() / forecasts],
-          ["This simulator", column(ours, "logLoss").sum() / forecasts, column(ours, "brier").sum() / forecasts]]
+          ["Fixed activity and form", column(first, "logLoss").sum() / forecasts, column(first, "brier").sum() / forecasts],
+          ["Variable activity and form", column(ours, "logLoss").sum() / forecasts, column(ours, "brier").sum() / forecasts]]
 
 # 2. Qualifying totals, by area.
 rows = [r for a in areas for r in ours[a]["range"]]
@@ -120,7 +120,7 @@ def gain(a, b, n):
     return (b.sum() - a.sum()) / n.sum()
 
 
-compare("The 80% range holds the qualifying total more often", "areas", b - a, gain(a, b, cycles), bootstrap(gain, a, b, cycles), "points of coverage")
+compare("Varying activity and form improves coverage of the 80% range", "areas", b - a, gain(a, b, cycles), bootstrap(gain, a, b, cycles), "points of coverage")
 last = np.array([sum((r[6] - r[5]) ** 2 for r in ours[a]["range"]) for a in areas], dtype=float)
 b = column(ours, "miss")
 
@@ -129,7 +129,7 @@ def rmse_drop(a, b):
     return 1 - math.sqrt(b.sum() / a.sum())
 
 
-for a, claim in ((last, "The forecast total beats assuming last cycle’s"), (column(first, "miss"), "The forecast total beats the first version’s")):
+for a, claim in ((last, "The forecast total beats assuming last cycle’s"), (column(first, "miss"), "Varying activity and form reduces error in the qualifying total")):
     compare(claim, "areas", a - b, rmse_drop(a, b), bootstrap(rmse_drop, a, b), "less error")
 
 # 3. Strength, by operator.
