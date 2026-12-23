@@ -53,7 +53,7 @@ class AutomaticResultsTests(unittest.TestCase):
         now = datetime(2027, 3, 1, tzinfo=timezone.utc)
         with patch.object(self.service, "refresh_sources") as refresh:
             self.service.refresh_due(now)
-            refresh.assert_called_once_with("2026-9adx", "final_sponsor")
+            self.assertEqual([c.args for c in refresh.call_args_list], [("2026-9adx", "raw_sponsor"), ("2026-9adx", "final_sponsor")])
             refresh.reset_mock()
             with patch.object(self.service.store, "last_sponsor_check", return_value="2027-02-28T16:00:00Z"):
                 self.service.refresh_due(now)

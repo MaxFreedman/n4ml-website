@@ -23,7 +23,7 @@ def normalize_call(callsign: str) -> str:
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS scores (
     event_id TEXT NOT NULL,
-    source TEXT NOT NULL,              -- 'raw_3830' | 'final_sponsor' | 'manual'
+    source TEXT NOT NULL,              -- 'raw_3830' | 'raw_sponsor' | 'final_sponsor' | 'manual'
     callsign TEXT NOT NULL,
     operator_call TEXT NOT NULL,       -- credited operator(s), space-separated for multi-op
     qa TEXT NOT NULL,                  -- Qualification Area code (e.g., NA1, EU4)
@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS scores (
 );
 
 CREATE INDEX IF NOT EXISTS idx_scores_event ON scores(event_id, source);
+CREATE INDEX IF NOT EXISTS idx_scores_station ON scores(event_id, callsign, source);
 CREATE INDEX IF NOT EXISTS idx_scores_operator ON scores(operator_call);
 CREATE INDEX IF NOT EXISTS idx_scores_qa ON scores(qa);
 
@@ -182,28 +183,46 @@ class WrtcStore:
 
         source_mode:
           - 'raw_3830': only 3830 raw/claimed scores
+          - 'raw_sponsor': sponsor scores before checking
           - 'final_sponsor': only sponsor final scores
           - 'manual': only manual imported scores
-          - 'best': prefer final_sponsor > manual > raw_3830 per (event_id, callsign)
+          - 'best': prefer final_sponsor > manual > raw_sponsor > raw_3830 per (event_id, callsign)
         """
-        with self._lock:
-            if event_id:
-                cur = self._conn.execute("SELECT * FROM scores WHERE event_id = ?", (event_id,))
-            else:
-                cur = self._conn.execute("SELECT * FROM scores")
-            all_rows = [dict(r) for r in cur]
-
+        conditions, params = [], []
+        if event_id:
+            conditions.append("s.event_id=?")
+            params.append(event_id)
         if source_mode != "best":
-            return [r for r in all_rows if r["source"] == source_mode]
+            conditions.append("s.source=?")
+            params.append(source_mode)
+        else:
+            # Published sponsor lists retire the whole preceding stage, including
+            # missing logs and DQs. Partial manual imports override individual calls.
+            conditions.append("""(s.source NOT IN ('raw_sponsor','raw_3830') OR s.event_id NOT IN (
+                SELECT event_id FROM scores WHERE source='final_sponsor' AND source_url LIKE 'https://%'
+            )) AND (s.source!='raw_3830' OR s.event_id NOT IN (
+                SELECT event_id FROM scores WHERE source='raw_sponsor' AND source_url LIKE 'https://%'
+            ))""")
+            conditions.append("""NOT EXISTS (
+                SELECT 1 FROM scores p INDEXED BY idx_scores_station
+                WHERE p.event_id=s.event_id AND p.callsign=s.callsign
+                AND ((p.source='final_sponsor' AND s.source!='final_sponsor')
+                  OR (p.source='manual' AND s.source IN ('raw_3830','raw_sponsor'))
+                  OR (p.source='raw_sponsor' AND s.source='raw_3830'))
+            )""")
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(
+                "SELECT s.* FROM scores s WHERE " + " AND ".join(conditions), params)]
 
-        priority = {"final_sponsor": 3, "manual": 2, "raw_3830": 1}
-        chosen: dict[tuple[str, str], dict[str, Any]] = {}
-        for row in all_rows:
-            key = (row["event_id"], row["callsign"])
-            existing = chosen.get(key)
-            if existing is None or priority.get(row["source"], 0) > priority.get(existing["source"], 0):
-                chosen[key] = row
-        return list(chosen.values())
+    def score_stages(self, entries):
+        stages = {}
+        with self._lock:
+            for e in entries:
+                key = e["event_id"], e["callsign"]
+                if key not in stages:
+                    stages[key] = dict(self._conn.execute(
+                        "SELECT source,raw_score FROM scores WHERE event_id=? AND callsign=?", key))
+        return stages
 
     def record_fetch_run(
         self,
@@ -223,6 +242,15 @@ class WrtcStore:
                 (event_id, source, status, records_count, url, message[:500], utc_now_iso()),
             )
             self._conn.commit()
+
+    def matched_scores(self):
+        with self._lock:
+            return self._conn.execute("""
+                SELECT substr(p.event_id, 6), p.source, 1.0 * f.raw_score / p.raw_score
+                FROM scores p JOIN scores f ON p.event_id=f.event_id AND p.callsign=f.callsign
+                WHERE p.source IN ('raw_sponsor','raw_3830') AND f.source='final_sponsor'
+                  AND p.raw_score>0 AND f.raw_score>0
+            """).fetchall()
 
     def last_sponsor_check(self, event_id: str) -> str | None:
         with self._lock:

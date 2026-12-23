@@ -8,7 +8,7 @@ import { CategoryMap, ConfidenceTag, GamePlan, SolarCard } from "./AdvicePanels"
 import { advise, areaName, confidence, multiStrength, type Outlook, type Settings, strength, strengthNeeded } from "./advisor";
 import {
   areaValue, Benchmarks, CATEGORIES, Category, eventLevers, familyOf, finishedEvents, Forecast, Plan, PlanEntry,
-  plannedPoints, quantile, requiredPercent, simulateField, simulatePlan, SimEvent
+  checkedPoints, plannedPoints, quantile, requiredPercent, simulateField, simulatePlan, SimEvent
 } from "./simEngine";
 import "./simulator.css";
 
@@ -115,6 +115,16 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   }, [saved, storageKey]);
 
   const me = useMemo(() => forecast.field.find((c) => c.call === forecast.call), [forecast]);
+  const checking = useMemo(() => new Map((me?.live ?? []).flatMap((row) => {
+    if (!row.checking) return [];
+    const { model, score } = row.checking;
+    const points = Float64Array.from({ length: TRIALS }, (_, i) => checkedPoints(row, i));
+    const source = model.origin === "cycle" ? "this cycle" :
+      model.origin === "aa-cw 2026" ? "All Asian CW 2026" : model.origin.toUpperCase();
+    const change = 100 * (model.retained[50] - 1);
+    const loss = Math.abs(change) < .05 ? "no median change" : `${Math.abs(change).toFixed(1)}% median ${change < 0 ? "loss" : "gain"}`;
+    return [[row.event_id, `After checking, about ${number(score * model.retained[50])} contest points (${loss}) and ${number(quantile(points, .5))} WRTC points (middle 80%: ${number(quantile(points, .1))}–${number(quantile(points, .9))}). Based on ${number(model.n)} matches from ${source}.`] as const];
+  })), [me]);
   const finished = useMemo(() => finishedEvents(events, forecast.field, new Date()), [events, forecast]);
   const remaining = events.filter((e) => !finished.has(e.id));
   const fieldInput = useMemo(() => ({ forecast, events, benchmarks, finished, effort: Number(effort) }),
@@ -234,7 +244,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           <div><dt>Your likely total</dt><dd>{number(median)}</dd><dd className="sim-note">usually {number(low)} to {number(high)}
             {pinned && `, ${median >= pinned.median ? "+" : "−"}${number(Math.abs(median - pinned.median))} vs saved`}</dd></div>
           <div><dt>Total to beat</dt><dd>{number(lineMid)}</dd><dd className="sim-note">usually {number(quantile(field.line, 0.1))} to {number(quantile(field.line, 0.9))}</dd></div>
-          <div><dt>Earned so far</dt><dd>{number((me?.live ?? []).reduce((sum, r) => sum + r.points, 0))}</dd><dd className="sim-note">{me?.live.length ?? 0} of {finished.size} {finished.size === 1 ? "event" : "events"} so far, provisional</dd></div>
+          <div><dt>Earned so far</dt><dd>{number((me?.live ?? []).reduce((sum, r) => sum + r.points, 0))}</dd><dd className="sim-note">{me?.live.length ?? 0} of {finished.size} {finished.size === 1 ? "event" : "events"} so far{checking.size > 0 && ", provisional"}</dd></div>
           <div><dt>WRTC 2026</dt><dd>{me?.official_2026 ? number(me.official_2026.points) : "None"}</dd>
             <dd className="sim-note">{me?.official_2026 ? `#${number(me.official_2026.rank)} in ${me.official_2026.area}, best 8 events` : "not in the official standings"}
               {forecast.line_2026 !== null && `. #${forecast.slots} had ${number(forecast.line_2026)}`}</dd></div>
@@ -372,7 +382,10 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
               return (
                 <li key={event.id} className="done">
                   <span className="sim-event"><strong>{event.name}</strong><small>{when}</small></span>
-                  <span className="sim-result">{actual ? `${number(actual.points)} points as ${actual.callsign}, provisional` : "Not entered"}</span>
+                  <span className="sim-result">{actual ? <>
+                    {number(actual.points)} points as {actual.callsign} · {actual.source === "final_sponsor" ? "final" : actual.source === "raw_sponsor" ? "sponsor raw" : actual.source === "raw_3830" ? "3830 claim" : "recorded"}
+                    {checking.has(event.id) && <small style={{ display: "block" }}>{checking.get(event.id)}</small>}
+                  </> : "Not entered"}</span>
                 </li>
               );
             }

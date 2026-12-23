@@ -43,6 +43,7 @@ type EventScore = {
   source: string;
   category: string;
   raw_score: number;
+  stages?: Record<string, number>;
   source_url: string;
   wrtc_points: number;
   weighting_factor: number;
@@ -234,7 +235,7 @@ export default function Wrtc2030Page() {
     return map;
   }, [rules]);
 
-  const triggerRefresh = async (eventId?: string, source: "both" | "raw_3830" | "final_sponsor" = "both") => {
+  const triggerRefresh = async (eventId?: string, source: "both" | "raw_3830" | "raw_sponsor" | "final_sponsor" = "both") => {
     setRefreshing(true);
     setNotice(null);
     setError(null);
@@ -440,7 +441,7 @@ export default function Wrtc2030Page() {
             <div className="wrtc-card">
               <h2>Qualification Area Standings</h2>
               <p className="wrtc-sub">
-                Normalized scores prefer sponsor final results over manual imports and 3830 raw claimed scores when &ldquo;Best available&rdquo; is selected.
+                Best available uses the latest published list for each contest. Raw scores can change after log checking.
               </p>
               {rules.notes && (
                 <details className="wrtc-sub">
@@ -464,9 +465,10 @@ export default function Wrtc2030Page() {
                 <label>
                   Score Source
                   <select value={sourceFilter} onChange={(e) => { setPage(1); setSourceFilter(e.target.value); }}>
-                    <option value="best">Best available (Final → Manual → 3830)</option>
+                    <option value="best">Best available (Final → Manual → Raw → 3830)</option>
                     <option value="final_sponsor">Sponsor final scores only</option>
-                    <option value="raw_3830">3830 raw scores only</option>
+                    <option value="raw_sponsor">Sponsor raw scores only</option>
+                    <option value="raw_3830">3830 claims only</option>
                     <option value="manual">Manual imports only</option>
                   </select>
                 </label>
@@ -511,6 +513,15 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-mono">{op.qa_rank ? `#${op.qa_rank}` : "—"}</td>
                         <td className="wrtc-mono">
                           <strong>{op.operator_call}</strong>
+                          {op.all_events.filter((e) => e.source === "raw_sponsor" || e.source === "final_sponsor").map((e) => (
+                            <details key={e.event_id}>
+                              <summary>{eventsById.get(e.event_id)?.short_name} · {e.source === "raw_sponsor" ? "Raw" : "Final"} · {e.raw_score.toLocaleString()}{e.is_void && " (void)"}</summary>
+                              <div>{e.callsign} · {e.wrtc_points.toFixed(1)} WRTC points</div>
+                              {Object.entries({ raw_3830: "Claimed", raw_sponsor: "Raw", final_sponsor: "Final" }).map(([key, label]) => (
+                                e.stages?.[key] !== undefined && <div key={key}>{label} · {e.stages[key].toLocaleString()}</div>
+                              ))}
+                            </details>
+                          ))}
                           {op.all_events.filter((entry) => entry.source === "raw_3830" &&
                             entry.source_url?.startsWith("https://www.3830scores.com/showrumor.php?")).map((entry) => (
                             <div key={entry.event_id}>
@@ -718,9 +729,9 @@ export default function Wrtc2030Page() {
         {rules && status && tab === "sources" && (
           <>
             <div className="wrtc-card">
-              <h2>3830 Raw &amp; Sponsor Final Score Sources</h2>
+              <h2>Claimed, raw and final scores</h2>
               <p className="wrtc-sub">
-                The site finds 3830 editions automatically and checks claims every 15 minutes for 30 days. It checks sponsors daily until results appear, then weekly for corrections. Final sponsor scores automatically supersede 3830 raw claimed scores when available.
+                The site finds 3830 editions automatically and checks claims every 15 minutes for 30 days. It checks sponsors daily for raw and final results, then weekly for final corrections. Each published list replaces the previous stage in Best available. Use the standings filter to compare stages.
               </p>
               <div className="wrtc-table-wrap">
                 <table className="wrtc-table">
@@ -728,7 +739,8 @@ export default function Wrtc2030Page() {
                     <tr>
                       <th>Date</th>
                       <th>Event</th>
-                      <th className="wrtc-right">3830 Raw</th>
+                      <th className="wrtc-right">3830 claims</th>
+                      <th className="wrtc-right">Sponsor raw</th>
                       <th className="wrtc-right">Final</th>
                       <th className="wrtc-right">Manual</th>
                       <th className="wrtc-right">Action</th>
@@ -744,10 +756,11 @@ export default function Wrtc2030Page() {
                             <strong>{ev.name}</strong>
                             <div style={{ fontSize: 11, color: "var(--w-muted)" }}>
                               {ev.source_3830_url || counts.raw_3830 ? "3830 linked" : "3830 auto-discovery"} ·{" "}
-                              {counts.final_sponsor ? "Final results imported" : "Awaiting sponsor results"}
+                              {counts.final_sponsor ? "Final results imported" : counts.raw_sponsor ? "Awaiting log checking" : "Awaiting sponsor results"}
                             </div>
                           </td>
                           <td className="wrtc-right wrtc-mono">{counts.raw_3830 ?? 0}</td>
+                          <td className="wrtc-right wrtc-mono">{counts.raw_sponsor ?? 0}</td>
                           <td className="wrtc-right wrtc-mono">{counts.final_sponsor ?? 0}</td>
                           <td className="wrtc-right wrtc-mono">{counts.manual ?? 0}</td>
                           <td className="wrtc-right">
@@ -784,7 +797,8 @@ export default function Wrtc2030Page() {
                     Source Type
                     <select value={importSource} onChange={(e) => setImportSource(e.target.value)}>
                       <option value="manual">Manual</option>
-                      <option value="raw_3830">3830 raw</option>
+                      <option value="raw_3830">3830 claim</option>
+                      <option value="raw_sponsor">Sponsor raw</option>
                       <option value="final_sponsor">Final sponsor</option>
                     </select>
                   </label>
@@ -839,7 +853,7 @@ export default function Wrtc2030Page() {
 
       <footer className="wrtc-footer">
         <span>WRTC 2030 Analysis · N4ML</span>
-        <span>3830 claims are provisional. Areas are estimated from reported locations and callsigns.</span>
+        <span>3830 claims and sponsor raw scores are provisional. Areas are estimated from reported locations and callsigns.</span>
       </footer>
     </div>
   );

@@ -15,8 +15,8 @@ export default function SeasonRace({ fieldInput, planInput, confidence }: {
   const [step, setStep] = useState(events.length - 1);
   const [playing, setPlaying] = useState(false);
 
-  const field: FieldRun = useMemo(() => simulateField({ ...fieldInput, trials: 1, seed: roll * 7919 }), [fieldInput, roll]);
-  const mine = simulatePlan({ ...planInput, line: new Float64Array(1), seed: roll * 104729 }).sample;
+  const field: FieldRun = useMemo(() => simulateField({ ...fieldInput, trials: 1, checkingOffset: roll % 1000, seed: roll * 7919 }), [fieldInput, roll]);
+  const mine = simulatePlan({ ...planInput, line: new Float64Array(1), checkingOffset: roll % 1000, seed: roll * 104729 }).sample;
   const steps = mode === "future"
     ? events.map((e) => ({ name: e.name, date: e.date }))
     : forecast.season.map((e) => ({ name: `${events.find((x) => x.id.endsWith(e.family))?.name.replace(/\s*\d{4}$/, "")} ${e.year}`, date: e.date }));

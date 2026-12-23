@@ -100,7 +100,12 @@ def sponsor_url(event):
     elif key.startswith("aa-"):
         suffix = "cw" if mode == "CW" else "ph"
         for url, _ in links(page, base, rf".*/{year}/AA{year}-index\.html"):
-            return next((u for u, _ in links(http.polite_get(url), url, rf".*/AA{year}{suffix}-entire\.html")), None)
+            index = http.polite_get(url)
+            specific = next((u for u, _ in links(index, url, rf".*/(?:AA{year}{suffix}-entire|{suffix}/entire)\.html")), None)
+            if specific:
+                return specific
+            if mode == "CW":
+                return next((u for u, _ in links(index, url, rf".*/{year}/entire\.html")), None)
     elif key.startswith("wae-") and re.search(rf'<option[^>]*value="{year}">{year}</option>', page):
         return base + "&year=" + year
     return None
@@ -187,6 +192,15 @@ def html_scores(body, year, key):
         suffix = "cw" if key == "aa-cw" else "ph"
         if f"aa{year}{suffix}-entire" not in body.lower():
             raise ValueError("Wrong JARL edition")
+        if 'class="entire-results-table"' in body:
+            for cat, table in re.findall(r'<h4>([A-Z0-9]+) [^<]*</h4>\s*(<table class="entire-results-table".*?</table>)', body, re.S):
+                for cells in http.extract_tables(table)[0][1:]:
+                    _, _, call, qsos, _, mults, total = cells
+                    # Guest operators and portable call-area notes follow the station call.
+                    operator = re.search(r"\(([^)]+)\)", call)
+                    yield score(call.split()[0], cat.replace("LP24", "LP 24"), total, qsos, mults,
+                                operator[1] if operator else "")
+            return
         for table in http.extract_tables(body):
             for cells in table:
                 if len(cells) == 11:  # Through 2024: no power class, so everyone counts as high power.
@@ -202,6 +216,12 @@ def html_scores(body, year, key):
 def fetch_event_source(event, source):
     if source == "raw_3830":
         return claims(event)
+    if source == "raw_sponsor":
+        if __package__:
+            from .raw import fetch_raw
+        else:
+            from raw import fetch_raw
+        return fetch_raw(event)
     if source != "final_sponsor":
         raise ValueError("Unsupported source")
     url = sponsor_url(event)

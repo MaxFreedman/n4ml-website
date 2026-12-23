@@ -10,6 +10,11 @@ export type PastResult = {
   solo_best?: number;
 };
 export type LiveResult = {
+  source?: string;
+  checking?: {
+    score: number; ceiling: number; leaders: [string, number][];
+    model: { origin: string; n: number; retained: number[] };
+  };
   event_id: string; callsign: string; points: number; multi: boolean; away: boolean;
   /** Only sent for the operator being advised. */
   raw?: number; low?: boolean; solo_best?: number;
@@ -59,6 +64,35 @@ export function random(seed: number) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+// Key draws by station and trial, independent of plan seeds. The same log always
+// gets the same correction whether it belongs to a rival, a teammate or the leader.
+function stationSeed(event: string, call: string) {
+  let hash = 2166136261;
+  for (const char of event + ":" + call) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619);
+  return hash;
+}
+
+const checked = new WeakMap<LiveResult, Float64Array>();
+export function checkedPoints(row: LiveResult, trial: number): number {
+  const c = row.checking;
+  if (!c) return row.points;
+  let values = checked.get(row);
+  if (!values || trial >= values.length) {
+    values = new Float64Array(Math.max(1000, trial + 1, 2 * (values?.length ?? 0)));
+    const ratios = c.model.retained;
+    const mine = random(stationSeed(row.event_id, row.callsign));
+    const leaders = c.leaders.map(([call, score]) => ({ score, next: random(stationSeed(row.event_id, call)) }));
+    for (let i = 0; i < values.length; i++) {
+      const score = c.score * ratios[Math.floor(mine() * ratios.length)];
+      let best = score;
+      for (const leader of leaders) best = Math.max(best, leader.score * ratios[Math.floor(leader.next() * ratios.length)]);
+      values[i] = best > 0 ? c.ceiling * score / best : 0;
+    }
+    checked.set(row, values);
+  }
+  return values[trial];
 }
 
 function normal(next: () => number) {
@@ -124,12 +158,12 @@ export type Dynamics = { quit: number; keen: number; form: number; push: number;
 export const RIVALS: Dynamics = { quit: 0.35, keen: 1.3, form: 0.6, push: 1.3, tide: 0.1, steady: 0.5 };
 
 type FieldInput = {
-  dynamics?: Dynamics;
+  dynamics?: Dynamics; checkingOffset?: number;
   forecast: Forecast; events: SimEvent[]; benchmarks: Benchmarks; finished: Set<string>;
   effort: number; trials: number; seed: number;
 };
 
-export function simulateField({ forecast, events, benchmarks, finished, effort, trials, seed, dynamics = RIVALS }: FieldInput): FieldRun {
+export function simulateField({ forecast, events, benchmarks, finished, effort, trials, seed, checkingOffset = 0, dynamics = RIVALS }: FieldInput): FieldRun {
   const { limits, slots } = forecast;
   const field = forecast.field.filter((c) => c.call !== forecast.call);
   const next = random(seed);
@@ -139,8 +173,8 @@ export function simulateField({ forecast, events, benchmarks, finished, effort, 
   const sample: (Entry | null)[][] = field.map(() => []);
 
   field.forEach((rival, index) => {
-    const base = rival.live.map(({ points, multi, away }) => ({ points, multi, away }));
-    const live = new Map(rival.live.map((r) => [r.event_id, r]));
+
+    const live = new Map(rival.live.map((r, i) => [r.event_id, i]));
     // Recent years count double.
     const newest = Math.max(...rival.history.map((r) => r.year));
     const values = Object.fromEntries(Object.keys(forecast.editions).map((f) => [f, areaValue(benchmarks, rival.home_qa, f)]));
@@ -158,7 +192,9 @@ export function simulateField({ forecast, events, benchmarks, finished, effort, 
     const held = Object.values(forecast.editions).reduce((sum, years) => sum + years.length, 0);
     const loose = (1 - Math.min(0.95, rival.history.length / Math.max(1, held))) ** dynamics.steady;
     for (let t = 0; t < trials; t++) {
-      const entries = base.slice();
+      const entries = rival.live.map((row) => ({
+        points: checkedPoints(row, t + checkingOffset), multi: row.multi, away: row.away,
+      }));
       const drawn = new Map<string, Entry>();
       const mood = Math.exp(3 * tide[t] + dynamics.keen * loose * normal(shared)) * (shared() < dynamics.quit * loose ? 0.15 : 1);
       const form = Math.exp(tide[t] + dynamics.form * loose * normal(shared));
@@ -174,7 +210,7 @@ export function simulateField({ forecast, events, benchmarks, finished, effort, 
         if (t === 0) drawn.set(event.id, entry);
       }
       totals[index][t] = bestTotal(entries, limits);
-      if (t === 0) sample[index] = events.map((e) => live.get(e.id) ?? drawn.get(e.id) ?? null);
+      if (t === 0) sample[index] = events.map((e) => live.has(e.id) ? entries[live.get(e.id)!] : drawn.get(e.id) ?? null);
     }
   });
 
@@ -224,6 +260,7 @@ export type Season = {
 };
 
 type PlanInput = {
+  checkingOffset?: number;
   me: Contender | undefined; events: SimEvent[]; plan: Plan; homeArea: string; benchmarks: Benchmarks;
   limits: Limits; finished: Set<string>; line: Float64Array; spread: number; seed: number; withPath?: boolean;
   /** How unsure we are of your strength overall (log scale). A wrong guess is wrong in every contest. */
@@ -271,7 +308,7 @@ export function simulatePlan(input: PlanInput): Season {
     const lowShift = lowDoubt * normal(form);
     const drawn = steps.map((step) => {
       const luck = normal(next); // Always drawn, so switching one event leaves the others' luck alone.
-      if (step.actual) return step.actual;
+      if (step.actual) return { ...step.actual, points: checkedPoints(step.actual, t + (input.checkingOffset ?? 0)) };
       if (!step.planned) return null;
       const share = step.edge ? Math.min(1, Math.exp(step.edge.mean + shift + lowShift * ((step.low ? 1 : 0) - lowRecord) + step.edge.sd * luck)) : clamp(step.percent + luck * spread, 0, 100) / 100;
       return { points: step.top * share, multi: step.multi, away: step.away };

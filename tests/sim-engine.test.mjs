@@ -82,3 +82,20 @@ test("finished events use real scores and ignore the plan", () => {
   const season = simulatePlan(input(new Float64Array(10), 100, { me: mine, finished, plan: { "2027-c0": plan(100)["2027-c0"] } }));
   assert.equal(season.totals[0], 500);
 });
+
+test("checking redraws the same station consistently on both sides and respects the event ceiling", () => {
+  const row = {
+    event_id: events[0].id, callsign: "K1A", points: 900, multi: false, away: false,
+    checking: { score: 90, ceiling: 1000, leaders: [["K1B", 100], ["K1A", 90]], model: { retained: [.8, 1] } },
+  };
+  const mine = { ...me, live: [row] };
+  const other = rival("B", 0, { live: [structuredClone(row)] });
+  const finished = new Set(events.map(e => e.id));
+  const field = simulateField({ forecast: race([mine, other]), events, benchmarks, finished, effort: 1, trials: 100, seed: 5 });
+  const season = simulatePlan(input(field.line, 0, { me: mine, finished, withPath: true }));
+  assert.deepEqual(season.totals, field.line);
+  assert.equal(Math.max(...field.line), 1000);
+  assert.equal(Math.min(...field.line), 720);
+  assert.equal(field.sample[0][0].points, season.sample[0].points);
+  assert.equal(row.points, 900);
+});

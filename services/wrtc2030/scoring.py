@@ -261,6 +261,7 @@ def compute_standings(
                 "qa": qa,
                 "sub_area": sub_area,
                 "source": item["source"],
+                "comparison_tier": item["comparison_tier"],
                 "category": item["category"],
                 "is_multi_op": bool(item.get("is_multi_op")),
                 "is_assisted": bool(item.get("is_assisted")),

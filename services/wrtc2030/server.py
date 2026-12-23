@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from . import adjudication
     from .sources import fetch_event_source
     from .fetchers import parse_scores_csv, submission_details
     from .history import History
@@ -28,6 +29,7 @@ try:
     from .scoring import compute_standings, simulate_operator
     from .store import WrtcStore
 except ImportError:
+    import adjudication
     from sources import fetch_event_source
     from fetchers import parse_scores_csv, submission_details  # type: ignore[no-redef]
     from history import History  # type: ignore[no-redef]
@@ -64,6 +66,11 @@ class WrtcService:
                 self._ranking_key = key
             return self._ranking
 
+    def forecast(self, race, call):
+        standings = self.rankings("best")
+        forecast = self.history.forecast(race, call, standings)
+        return adjudication.enrich(forecast, standings, self.rules, adjudication.profiles(self.store.matched_scores()))
+
     def standings_page(self, source, event_id, qa, youth_only, page, size):
         if page < 1 or not 1 <= size <= 100:
             raise ValueError("Page must be positive and pageSize must be between 1 and 100")
@@ -76,7 +83,11 @@ class WrtcService:
                 o.get("youth_rank") or float("inf"), -o["youth_total_points"], o["operator_call"]))
         pages = max(1, (len(rows) + size - 1) // size)
         page = min(page, pages)
-        return {**ranking, "operators": rows[(page - 1) * size:page * size],
+        visible = rows[(page - 1) * size:page * size]
+        stages = self.store.score_stages(e for op in visible for e in op["all_events"])
+        operators = [{**op, "all_events": [{**e, "stages": stages[e["event_id"], e["callsign"]]}
+                                           for e in op["all_events"]]} for op in visible]
+        return {**ranking, "operators": operators,
                 "page": page, "page_size": size, "pages": pages, "matching_operators": len(rows),
                 "source_mode": source, "event_filter": event_id, "qa_filter": qa}
 
@@ -92,6 +103,8 @@ class WrtcService:
             last = self.store.last_sponsor_check(eid)
             interval = 7 if counts.get(eid, {}).get("final_sponsor") else 1
             if not last or (now - datetime.fromisoformat(last.replace("Z", "+00:00"))).days >= interval:
+                if not counts.get(eid, {}).get("final_sponsor"):
+                    self.refresh_sources(eid, "raw_sponsor")
                 self.refresh_sources(eid, "final_sponsor")
 
     def auto_refresh(self, stop: threading.Event) -> None:
@@ -154,7 +167,7 @@ class WrtcService:
                 else self.rules["events"]
             )
             sources = (
-                ["raw_3830", "final_sponsor"]
+                ["raw_3830", "raw_sponsor", "final_sponsor"]
                 if source_filter == "both"
                 else [source_filter]
             )
@@ -163,7 +176,7 @@ class WrtcService:
                 if event["date"] > today:
                     continue
                 for src in sources:
-                    if src not in ("raw_3830", "final_sponsor"):
+                    if src not in ("raw_3830", "raw_sponsor", "final_sponsor"):
                         continue
                     try:
                         rows, url, message = fetch_event_source(event, src)
@@ -182,6 +195,8 @@ class WrtcService:
                                     row["operator_call"] = operators
                         else:
                             claims = {r["callsign"]: r for r in self.store.get_scores(event["id"], "raw_3830")}
+                            if src == "final_sponsor":
+                                claims.update({r["callsign"]: r for r in self.store.get_scores(event["id"], "raw_sponsor")})
                             for row in rows:
                                 claim = claims.get(row["callsign"])
                                 if not claim:
@@ -293,7 +308,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                 if path == "/api/wrtc2030/standings":
                     qa = query.get("qa", ["ALL"])[0]
                     source = query.get("source", ["best"])[0]
-                    if source not in ("best", "raw_3830", "final_sponsor", "manual"):
+                    if source not in ("best", "raw_3830", "raw_sponsor", "final_sponsor", "manual"):
                         self._send_json(400, {"error": "Invalid source parameter"})
                         return
                     event_id = query.get("event", [None])[0] or None
@@ -306,8 +321,8 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     return
 
                 if path == "/api/wrtc2030/forecast":
-                    self._send_json(200, service.history.forecast(
-                        query.get("race", [""])[0], query.get("call", [""])[0], service.rankings("best")))
+                    self._send_json(200, service.forecast(
+                        query.get("race", [""])[0], query.get("call", [""])[0]))
                     return
 
                 if path == "/api/wrtc2030/benchmarks":
@@ -370,7 +385,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     op_call = str(body.get("operator_call") or "")
                     home_qa = body.get("home_qa") or None
                     source = str(body.get("source") or "best")
-                    if source not in ("best", "raw_3830", "final_sponsor", "manual"):
+                    if source not in ("best", "raw_3830", "raw_sponsor", "final_sponsor", "manual"):
                         self._send_json(400, {"error": "Invalid source"})
                         return
                     projected = body.get("projected_events") or []
@@ -414,7 +429,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                         self._send_json(400, {"error": f"Unknown event_id: {event_id}"})
                         return
                     source = str(body.get("source") or "manual")
-                    if source not in ("manual", "raw_3830", "final_sponsor"):
+                    if source not in ("manual", "raw_3830", "raw_sponsor", "final_sponsor"):
                         self._send_json(400, {"error": "Invalid source"})
                         return
                     content = str(body.get("content") or "").strip()

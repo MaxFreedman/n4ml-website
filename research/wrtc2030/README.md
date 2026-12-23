@@ -42,3 +42,21 @@ The model values are copied across by hand, on purpose: check the held-out grade
 - `confidence.mjs` picks its operators at random from the API's current field, so it lands near the paper's 74% and 63%,
   not exactly on them.
 - The tests in `inference.py` were chosen after the main results were known. The whitepaper says so.
+
+## Adjudication model
+
+Run `python3 adjudication.py > data/checking-fit.json` after the results download. Compare the output with
+`services/wrtc2030/data/adjudication.json`. This study is separate from the original whitepaper and its tests.
+
+The script matches 2025 3830 claims to the results database by contest, mode and station callsign. The raw-score
+baseline uses the [2026 All Asian CW raw list](https://www.jarl.com/contest/eloglist/received-aacw.htm)
+and [finals](https://www.jarl.org/English/4_Library/A-4-3_Contests/aadx/2026/entire.html).
+Keep the downloaded pages under `data/checking/` for repeat runs. The raw list rolls over between editions.
+After rollover, supply an archived 2026 page as `data/checking/ja`. The script rejects a mismatched year.
+
+Each station contributes once. The model samples final divided by provisional score at the midpoints of 101
+equal-probability bins. It excludes nonpositive scores and ratios over 1.5 as possible mismatches. This cutoff,
+the five comparison leaders and the 100-pair threshold for switching to cycle data are modeling choices.
+A claim includes logging software and reporting differences. A sponsor raw result usually includes some corrections
+already. Keep the two populations separate. The model does not estimate missing logs or disqualifications.
+Transfer of the CW raw distribution to other contests and modes has not been validated.

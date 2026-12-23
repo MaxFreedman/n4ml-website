@@ -16,7 +16,7 @@ const SOURCES: [group: string, items: [name: string, url: string, use: string][]
     ["9A DX Contest", "https://9adx-contest.com/index.php", "mixed mode"],
   ]],
   ["Everything else", [
-    ["3830 Scores", "https://www.3830scores.com/", "claimed scores this cycle, until official results replace them"],
+    ["3830 Scores", "https://www.3830scores.com/", "voluntary claims until the sponsor posts scores"],
     ["NOAA Space Weather Prediction Center", "https://www.swpc.noaa.gov/products/solar-cycle-progression", "measured and forecast solar flux, refreshed weekly"],
     ["Country Files", "https://www.country-files.com/", "countries and CQ zones from callsigns"],
   ]],
@@ -72,6 +72,11 @@ export default function MathNotes({ outlook, benchmarks, area, advice, doubt, as
         Your scores vary by contest, plus a shared error of about {Math.round(doubt * 100)}% on a log scale for how well your strength is known{assumed ? " (assumed, because you set it)" : ""}, and another for how much you keep on low power.
         Every season applies the real limits on counted events, multi-ops, outside areas and Team Leaders per country. Your odds are the share of seasons where you beat the last qualifying total.
       </p>
+
+      <h3>What changes after log checking?</h3>
+      <p>Standings show published scores. For a provisional result, each simulated season draws a final-to-provisional score ratio for each station. Teammates share a draw. We recalculate your WRTC points against the highest adjusted score among you and the five leading eligible stations. You can gain points even if your contest score falls.</p>
+      <p>For 3830 claims we matched 8,855 entries to 2025 finals by contest, mode and station call. For sponsor raw scores we start with 1,911 matches from <a href="https://www.jarl.com/contest/eloglist/received-aacw.htm">2026 All Asian CW</a>. That is a rough proxy for other contests. Once 100 pairs are available for the same contest, mode and source this cycle, those replace the starting data.</p>
+      <p>We sample 101 equally spaced percentiles of positive ratios up to 1.5. Missing logs, disqualifications and category switches are not modeled separately. We keep final scores fixed. Forecasts of future contests already use checked results.</p>
 
       <h3>6. Confidence</h3>
       <p className="sim-formula">confidence = 100% − width of the range your odds could fall in</p>
