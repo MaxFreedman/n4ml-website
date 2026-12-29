@@ -124,6 +124,7 @@ type FetchRun = {
 };
 
 type StatusResponse = {
+  can_edit: boolean;
   refresh_running: boolean;
   score_counts: Record<string, Record<string, number>>;
   recent_runs: FetchRun[];
@@ -636,9 +637,10 @@ export default function Wrtc2030Page() {
             <div className="wrtc-card">
               <h2>Curated Youth Roster</h2>
               <p className="wrtc-sub">
-                Add or override callsigns (birth year ≥ {rules.youth_min_birth_year}). Sponsor/3830 youth flags are matched automatically when present.
+                {status?.can_edit && `Add or override callsigns (birth year ≥ ${rules.youth_min_birth_year}). `}
+                Sponsor/3830 youth flags are matched automatically when present.
               </p>
-              <form className="wrtc-controls" onSubmit={(e) => void saveYouthEntry(e)}>
+              {status?.can_edit && <form className="wrtc-controls" onSubmit={(e) => void saveYouthEntry(e)}>
                 <label>
                   Callsign
                   <input value={youthCall} onChange={(e) => setYouthCall(e.target.value.toUpperCase())} placeholder="K1ABC" required />
@@ -671,7 +673,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn wrtc-btn-primary" type="submit" style={{ marginTop: 16 }}>
                   Save Callsign
                 </button>
-              </form>
+              </form>}
 
               <div className="wrtc-controls">
                 <a className="wrtc-btn" href={`${API_BASE}/youth/export?format=json`}>Export JSON</a>
@@ -687,7 +689,7 @@ export default function Wrtc2030Page() {
                       <th>QA</th>
                       <th>Source</th>
                       <th>Eligible</th>
-                      <th />
+                      {status?.can_edit && <th />}
                     </tr>
                   </thead>
                   <tbody>
@@ -698,16 +700,16 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-mono">{y.home_qa || "Auto"}</td>
                         <td>{y.source}</td>
                         <td>{y.eligible ? "Yes" : "Excluded"}</td>
-                        <td className="wrtc-right">
+                        {status?.can_edit && <td className="wrtc-right">
                           <button className="wrtc-btn" onClick={() => void deleteYouthEntry(y.callsign)}>Remove</button>
-                        </td>
+                        </td>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              <div style={{ marginTop: 16 }}>
+              {status?.can_edit && <div style={{ marginTop: 16 }}>
                 <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--w-muted)", marginBottom: 6 }}>
                   Bulk Import Youth Roster (CSV or JSON)
                 </label>
@@ -721,7 +723,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn" style={{ marginTop: 8 }} onClick={() => void importYouthBulk()}>
                   Import Roster
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         )}
@@ -781,7 +783,7 @@ export default function Wrtc2030Page() {
             </div>
 
             <div className="wrtc-split">
-              <div className="wrtc-card">
+              {status.can_edit && <div className="wrtc-card">
                 <h2>Manual Score Import (Fallback)</h2>
                 <p className="wrtc-sub">Paste CSV or JSON rows for any event if a sponsor blocks automated fetching or posts offline results.</p>
                 <div className="wrtc-controls">
@@ -812,7 +814,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn wrtc-btn-primary" style={{ marginTop: 8 }} onClick={() => void importScoresBulk()}>
                   Import Scores
                 </button>
-              </div>
+              </div>}
 
               <div className="wrtc-card">
                 <h2>Recent Fetch Runs</h2>

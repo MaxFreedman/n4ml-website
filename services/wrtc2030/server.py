@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import http.client
 from datetime import date, datetime, timezone
 import logging
 import json
@@ -131,29 +132,35 @@ class WrtcService:
 
     def cache_locations(self, stop: threading.Event) -> None:
         while not stop.is_set():
-            today = datetime.now(timezone.utc).date()
-            for event in self.rules["events"]:
-                if not 0 <= (today - date.fromisoformat(event["date"])).days <= 30:
-                    continue
-                locations = self.store.station_locations()
-                changed = False
-                for row in self.store.get_scores(event["id"], "raw_3830"):
-                    if stop.is_set():
-                        return
-                    url = row["source_url"]
-                    known = locations.get(url)
-                    if known if not row["is_multi_op"] else known and known[1] is not None:
-                        continue
-                    if not row["is_multi_op"] and not needs_reported_location(row["callsign"]):
-                        continue
-                    try:
-                        self.store.save_location(url, *submission_details(url))
-                        changed = True
-                    except (ValueError, OSError):
-                        logging.warning("Could not read 3830 submission for %s", row["callsign"])
-                if changed:
-                    self.refresh_sources(event["id"], "raw_3830")
+            try:
+                self.read_locations(stop)
+            except Exception:
+                logging.exception("Reading station locations failed")
             stop.wait(300)
+
+    def read_locations(self, stop: threading.Event) -> None:
+        today = datetime.now(timezone.utc).date()
+        for event in self.rules["events"]:
+            if not 0 <= (today - date.fromisoformat(event["date"])).days <= 30:
+                continue
+            locations = self.store.station_locations()
+            changed = False
+            for row in self.store.get_scores(event["id"], "raw_3830"):
+                if stop.is_set():
+                    return
+                url = row["source_url"]
+                known = locations.get(url)
+                if known if not row["is_multi_op"] else known and known[1] is not None:
+                    continue
+                if not row["is_multi_op"] and not needs_reported_location(row["callsign"]):
+                    continue
+                try:
+                    self.store.save_location(url, *submission_details(url))
+                    changed = True
+                except (ValueError, OSError, http.client.HTTPException):
+                    logging.warning("Could not read 3830 submission for %s", row["callsign"])
+            if changed:
+                self.refresh_sources(event["id"], "raw_3830")
 
     def refresh_sources(self, event_id: str | None = None, source_filter: str = "both") -> dict[str, Any]:
         if not self._refresh_lock.acquire(blocking=False):
@@ -254,6 +261,11 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
         def _send_json(self, status: int, payload: Any) -> None:
             self._send(status, json.dumps(payload, separators=(",", ":")).encode("utf-8"))
 
+        def _can_edit(self) -> bool:
+            # Nginx sets this header on every public request, replacing any the visitor sent.
+            # Only someone on the server itself, or tunnelled to it, arrives without it.
+            return "X-Real-IP" not in self.headers
+
         def _read_body(self) -> bytes:
             length_raw = self.headers.get("Content-Length", "0")
             try:
@@ -298,6 +310,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
 
                 if path == "/api/wrtc2030/status":
                     self._send_json(200, {
+                        "can_edit": self._can_edit(),
                         "refresh_running": service._refresh_running,
                         "score_counts": service.store.get_score_counts(),
                         "recent_runs": service.store.get_latest_fetch_runs(50),
@@ -380,6 +393,12 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             path = parsed.path.rstrip("/") or "/"
 
             try:
+                # Visitors may ask for a refresh, which only reads the published score lists.
+                if path != "/api/wrtc2030/refresh" and not self._can_edit():
+                    self._read_body()
+                    self._send_json(403, {"error": "Editing is only available on the server"})
+                    return
+
                 if path == "/api/wrtc2030/simulate":
                     body = self._read_json()
                     op_call = str(body.get("operator_call") or "")
@@ -466,6 +485,10 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
         def do_DELETE(self) -> None:  # noqa: N802
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
+            if not self._can_edit():
+                self.close_connection = True
+                self._send_json(403, {"error": "Editing is only available on the server"})
+                return
             match = re.fullmatch(r"/api/wrtc2030/youth/([A-Za-z0-9/%-]+)", path)
             if not match:
                 self._send_json(404, {"error": "Not found"})

@@ -174,8 +174,8 @@ button { color: inherit; }
 .channel-map strong { font-size: 10px; }
 .channel-map small { grid-column: 2; color: #818989; margin-top: 3px; font-size: 7px; letter-spacing: .6px; }
 .listening-modes button { font-size: 8px; padding: 7px 4px; }
-.listening-modes .radio0-active { color: white; background: var(--radio0); }
-.listening-modes .radio1-active { color: white; background: var(--radio1); }
+.listening-modes button.radio0-active { color: white; background: var(--radio0); }
+.listening-modes button.radio1-active { color: white; background: var(--radio1); }
 .player-footer { padding: 14px 23px; display: flex; align-items: center; justify-content: space-between; color: #778183; font-size: 8px; text-transform: uppercase; letter-spacing: .5px; }
 .player-footer label { display: flex; align-items: center; gap: 6px; font-weight: 750; }
 .player-footer select { height: 27px; }

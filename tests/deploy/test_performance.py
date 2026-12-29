@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 import gzip
 import json
 from pathlib import Path
@@ -7,6 +8,8 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from unittest.mock import patch
+from http.client import IncompleteRead
+from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
@@ -48,6 +51,67 @@ class PerformanceTests(unittest.TestCase):
         for number, size in [(0, 50), (1, 101), (1, 0)]:
             with self.assertRaises(ValueError):
                 page("best", None, "ALL", False, number, size)
+
+    def test_public_requests_cannot_edit(self):
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.service))
+        self.addCleanup(http.server_close)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        self.addCleanup(http.shutdown)
+        self.store.upsert_youth([{"callsign": "K1Y"}])
+
+        def send(method, path, body=None, public=True):
+            headers = {"X-Real-IP": "127.0.0.1"} if public else {}
+            url = f"http://127.0.0.1:{http.server_port}/api/wrtc2030{path}"
+            try:
+                with urlopen(Request(url, body and json.dumps(body).encode(), headers, method=method)) as response:
+                    return response.status, json.load(response)
+            except HTTPError as error:
+                with error:
+                    return error.code, json.load(error)
+        scores = {"event_id": "2026-9adx", "source": "final_sponsor",
+                  "content": json.dumps([{"callsign": "X1X", "raw_score": 9, "source_url": "https://x"}])}
+        edits = [("POST", "/youth", {"callsign": "K2Y"}),
+                 ("POST", "/youth/import", {"content": "callsign\nK3Y"}),
+                 ("POST", "/scores/import", scores), ("DELETE", "/youth/K1Y", None)]
+        before = self.store.get_scores()
+        for edit in edits:
+            self.assertEqual(send(*edit)[0], 403, edit)
+        self.assertEqual([y["callsign"] for y in self.store.list_youth()], ["K1Y"])
+        self.assertEqual(self.store.get_scores(), before)
+        self.assertFalse(send("GET", "/status")[1]["can_edit"])
+        with patch.object(self.service, "refresh_sources", return_value={"status": "done"}):
+            self.assertEqual(send("POST", "/refresh", {})[0], 200)
+
+        self.assertTrue(send("GET", "/status", public=False)[1]["can_edit"])
+        for edit in edits:
+            self.assertEqual(send(*edit, public=False)[0], 200, edit)
+        self.assertEqual([y["callsign"] for y in self.store.list_youth()], ["K2Y", "K3Y"])
+
+    def test_location_reader_survives_cut_off_and_unexpected_failures(self):
+        today = datetime.now(timezone.utc).date().isoformat()
+        event = self.service.rules["events"][0]
+        event["date"] = today
+        rows = [dict(callsign=call, qa="UNKNOWN", event_id=event["id"], source="raw_3830", raw_score=1,
+                     is_multi_op=True, source_url=f"https://www.3830scores.com/showrumor.php?arg={call}")
+                for call in ("K1A", "K1B")]
+        self.store.upsert_scores(rows)
+        with patch.object(server, "submission_details", side_effect=[IncompleteRead(b""), ("CT", "K1Z")]), \
+                patch.object(self.service, "refresh_sources"), self.assertLogs(level="WARNING"):
+            self.service.read_locations(threading.Event())
+        self.assertEqual(len(self.store.station_locations()), 1)
+
+        stop = threading.Event()
+        calls = []
+
+        def read(event):
+            calls.append(event)
+            if len(calls) == 1:
+                raise RuntimeError("Database locked")
+            stop.set()
+        with patch.object(self.service, "read_locations", side_effect=read), \
+                patch.object(stop, "wait"), self.assertLogs(level="ERROR"):
+            self.service.cache_locations(stop)
+        self.assertEqual(len(calls), 2)
 
     def test_http_compression_and_pagination(self):
         http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.service))

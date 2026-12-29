@@ -1,11 +1,13 @@
 """Past results behind the simulator: storage, seasons, rankings, and the forecast payload."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -91,6 +93,30 @@ class HistoryTests(unittest.TestCase):
         with patch("services.wrtc2030.history.fetch_event_source") as again:
             self.assertEqual(self.history.build(threading.Event(), now), 0)
             again.assert_not_called()
+
+    def test_failed_download_of_an_older_edition_is_retried(self):
+        now = datetime.now(timezone.utc)
+        for error, retried in ((OSError("Down"), True), (IncompleteRead(b""), True),
+                               (HTTPError("", 503, "", {}, None), True),
+                               (HTTPError("", 404, "", {}, None), False), (ValueError("Unreadable"), False)):
+            with self.subTest(error=error), patch("services.wrtc2030.history.fetch_event_source", side_effect=error), \
+                    self.assertLogs(level="ERROR"):
+                self.history._db.execute("DELETE FROM editions")
+                self.history.build(threading.Event(), now)
+                self.assertFalse(self.history.missing(now))
+                due = self.history.missing(now + timedelta(days=2))
+                self.assertEqual(any(year < now.year - 1 for _, year in due), retried)
+
+    def test_stopping_a_build_still_ranks_what_it_loaded(self):
+        stop = threading.Event()
+
+        def fetch(event, source):
+            stop.set()
+            return [{**result("DL1QQQ", 100), "event_id": event["id"], "source": source}], "", ""
+        with patch("services.wrtc2030.history.fetch_event_source", side_effect=fetch), \
+                patch.object(self.history, "rank_people") as rank:
+            self.assertEqual(self.history.build(stop), 1)
+            rank.assert_called_once()
 
     def test_outlook_lists_winning_scores_by_category(self):
         self.add("cqww-cw", 2025, [result("W2AAA", 100, "NY"), result("W2BBB", 40, "NY", "SO LP"),

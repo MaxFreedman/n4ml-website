@@ -76,3 +76,10 @@ class AutomaticResultsTests(unittest.TestCase):
         self.assertEqual((row["callsign"], row["power"], row["operator_call"]), ("K6RO", "LOW", "N4ML"))
         with self.assertRaises(ValueError):
             list(sources.tsv_scores(data, "2027", "wpx-cw"))
+
+    def test_arrl_finals_split_glued_power_codes(self):
+        header = "year\tcabrillo_id\tcat\tcall\tscore\tqso\tmult\tops\tsection\n"
+        for code, power, assisted in (("SOULP", "LOW", True), ("SOUHP", "HIGH", True), ("SOLP", "LOW", False)):
+            with self.subTest(code=code):
+                row, = sources.tsv_scores(header + f"2027\tARRL-DX-CW\t{code}\tW1AW\t9\t3\t3\t\tCT\n", "2027", "arrl-cw")
+                self.assertEqual((row["power"], row["is_assisted"]), (power, assisted))

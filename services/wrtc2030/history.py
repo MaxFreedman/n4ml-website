@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import functools
+import http.client
 import json
 import logging
 import sqlite3
 import threading
+import urllib.error
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -91,7 +93,8 @@ class History:
                     continue
                 seen = checked.get(eid)
                 # Results appear within a year or so; an older edition we could not read never will.
-                if seen and (seen["entries"] or now.year - year > 1
+                # No entry count means the download failed, which says nothing about the edition.
+                if seen and (seen["entries"] or (seen["entries"] is not None and now.year - year > 1)
                              or now - datetime.fromisoformat(seen["checked"]) < timedelta(days=1)):
                     continue
                 due.append((family, year))
@@ -102,12 +105,18 @@ class History:
         added = 0
         for family, year in self.missing(now or datetime.now(timezone.utc)):
             if stop.is_set():
-                return added
+                break
             event = {**self.families[family], "id": f"{year}-{family}"}
             try:
                 rows = fetch_event_source(event, "final_sponsor")[0]
-            except Exception:  # noqa: BLE001 - one sponsor being down must not stop the rest
+            except Exception as error:  # noqa: BLE001 - one sponsor being down must not stop the rest
                 logging.exception("Could not load %s", event["id"])
+                absent = isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+                if isinstance(error, (OSError, http.client.HTTPException)) and not absent:
+                    with self._lock, self._db:
+                        self._db.execute("INSERT OR REPLACE INTO editions VALUES (?,?,?,NULL,?)",
+                                         (event["id"], family, year, datetime.now(timezone.utc).isoformat()))
+                    continue
                 rows = []
             self.add_edition(family, year, rows)
             added += bool(rows)
