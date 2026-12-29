@@ -317,6 +317,10 @@ class History:
             key = (e["event_id"], e["qa"], e["sub_area"])
             solo_live[key] = max(solo_live[key], e["raw_score"])
         people = {r["op"]: r for r in self._all(f"SELECT * FROM people WHERE op IN ({marks})", tuple(names))}
+        def tier(r):
+            # Results keep one tier for both powers of multi-single. Low power earned 0.8 of the contest value, not 0.9.
+            value = event_max_points(self.families[r["family"]], r["callsign"], r["qa"], r["sub_area"])
+            return "MS_LP" if r["tier"] == "MS" and r["points"] < 0.85 * value * r["share"] else r["tier"]
         field = []
         for op in names:
             person, now, official = people.get(op), live_ops.get(op), official_2026().get(op)
@@ -334,7 +338,7 @@ class History:
                           **({"raw": e["raw_score"], "low": e["power"] != "HIGH",
                               "solo_best": solo_live[(e["event_id"], e["qa"], e["sub_area"])]} if op == call else {})}
                          for e in (now["all_events"] if now else []) if not e["is_void"]],
-                "history": [{"family": r["family"], "year": r["year"], "callsign": r["callsign"], "tier": r["tier"],
+                "history": [{"family": r["family"], "year": r["year"], "callsign": r["callsign"], "tier": tier(r),
                              "points": r["points"], "share": r["share"], "raw": r["raw_score"],
                              "multi": bool(r["is_multi_op"]), "away": r["qa"] != op_home,
                              **({"solo_best": best.get((f"{r['qa']}/{r['sub_area']}", r["family"], r["year"]), 0)}

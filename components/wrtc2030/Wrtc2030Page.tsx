@@ -197,7 +197,7 @@ export default function Wrtc2030Page() {
     const controller = new AbortController();
     const params = new URLSearchParams({
       qa: globalYouth ? "ALL" : qaFilter,
-      source: sourceFilter,
+      source: globalYouth ? "best" : sourceFilter,
       youthOnly: globalYouth || youthOnly ? "1" : "0",
       page: String(page),
       pageSize: "50",
@@ -241,17 +241,13 @@ export default function Wrtc2030Page() {
     setNotice(null);
     setError(null);
     try {
-      const res = await apiJson<{ status: string; results?: Array<{ status: string; count: number; event_id: string; source: string; message: string }> }>("/refresh", {
+      const res = await apiJson<{ results: Array<{ status: string; count: number; event_id: string; source: string; message: string }> }>("/refresh", {
         method: "POST",
         body: JSON.stringify({ event_id: eventId || undefined, source }),
       });
-      if (res.status === "busy") {
-        setNotice("A refresh is already running.");
-        return;
-      }
-      const okCount = res.results?.filter((r) => r.status === "ok").length ?? 0;
-      const errCount = res.results?.filter((r) => r.status === "error").length ?? 0;
-      const rowsTotal = res.results?.reduce((acc, r) => acc + r.count, 0) ?? 0;
+      const okCount = res.results.filter((r) => r.status === "ok").length;
+      const errCount = res.results.filter((r) => r.status === "error").length;
+      const rowsTotal = res.results.reduce((acc, r) => acc + r.count, 0);
       setNotice(`Refresh finished: ${okCount} succeeded (${rowsTotal} rows), ${errCount} errors.`);
       setRevision((v) => v + 1);
       setStatus(await apiJson<StatusResponse>("/status"));
@@ -284,6 +280,8 @@ export default function Wrtc2030Page() {
       setYouthCall("");
       setYouthName("");
       setYouthBirthYear("");
+      setYouthHomeQa("");
+      setYouthEligible(true);
       setYouthNotes("");
       setNotice("Youth roster updated.");
       setRevision((v) => v + 1);
@@ -515,7 +513,7 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-mono">
                           <strong>{op.operator_call}</strong>
                           {op.all_events.filter((e) => e.source === "raw_sponsor" || e.source === "final_sponsor").map((e) => (
-                            <details key={e.event_id}>
+                            <details key={`${e.event_id} ${e.callsign}`}>
                               <summary>{eventsById.get(e.event_id)?.short_name} · {e.source === "raw_sponsor" ? "Raw" : "Final"} · {e.raw_score.toLocaleString()}{e.is_void && " (void)"}</summary>
                               <div>{e.callsign} · {e.wrtc_points.toFixed(1)} WRTC points</div>
                               {Object.entries({ raw_3830: "Claimed", raw_sponsor: "Raw", final_sponsor: "Final" }).map(([key, label]) => (
@@ -525,7 +523,7 @@ export default function Wrtc2030Page() {
                           ))}
                           {op.all_events.filter((entry) => entry.source === "raw_3830" &&
                             entry.source_url?.startsWith("https://www.3830scores.com/showrumor.php?")).map((entry) => (
-                            <div key={entry.event_id}>
+                            <div key={`${entry.event_id} ${entry.callsign}`}>
                               <a href={entry.source_url} target="_blank" rel="noreferrer" title={entry.event_name}>
                                 {entry.callsign} · {entry.raw_score.toLocaleString()}
                               </a>

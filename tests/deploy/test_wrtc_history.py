@@ -46,6 +46,15 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(self.contender(forecast, "DL3QQQ")["history"][0]["points"], 900)
         self.assertEqual(self.history.benchmarks()["maxima"]["EU3/"]["cqww-cw"]["SO_HP"], 100)
 
+    def test_past_multi_single_results_keep_their_power(self):
+        for family in ("cqww-cw", "arrl-cw"):  # The 900-point ARRL value makes 0.8 look like 0.9 of 800.
+            self.add(family, 2025, [result("K1AAA", 100, "MA", "MULTI-SINGLE LOW", ops="W1QQQ"),
+                                    result("K1BBB", 90, "MA", "MULTI-SINGLE HIGH", ops="W1RRR")])
+        self.history.rank_people()
+        forecast = self.history.forecast("NA1", "W1QQQ", EMPTY)
+        tiers = {c["call"]: {r["tier"] for r in c["history"]} for c in forecast["field"]}
+        self.assertEqual(tiers, {"W1QQQ": {"MS_LP"}, "W1RRR": {"MS"}})
+
     def test_reported_section_locates_a_call_in_other_contests(self):
         self.add("arrl-cw", 2025, [result("W4QQQ", 100, "GA")])
         self.add("cqww-cw", 2025, [result("W4QQQ", 100)])

@@ -1,6 +1,6 @@
 .wp { font-size: 18px; }
 .wp a { color: var(--n4-accent); text-underline-offset: 3px; }
-.wp .n4-header a, .wp .n4-footer a { color: inherit; }
+.wp :where(.n4-header, .n4-footer) a { color: inherit; }
 .wp-title { padding-block: clamp(34px, 5vw, 68px) clamp(28px, 4vw, 48px); border-bottom: 1px solid var(--n4-rule); }
 .wp .wp-title h1 { margin-bottom: 14px; font-size: clamp(40px, 6vw, 76px); line-height: 1.04; letter-spacing: -.05em; text-wrap: balance; }
 .wp-series { margin-bottom: 18px; color: var(--n4-secondary); }

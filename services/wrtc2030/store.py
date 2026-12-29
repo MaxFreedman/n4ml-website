@@ -363,7 +363,7 @@ class WrtcStore:
                 "name": norm.get("name", ""),
                 "birth_year": norm.get("birth_year") or norm.get("dob_year") or None,
                 "home_qa": norm.get("home_qa") or norm.get("qa") or "",
-                "eligible": norm.get("eligible", "true"),
+                "eligible": norm.get("eligible") or "true",
                 "source": norm.get("source") or "import",
                 "notes": norm.get("notes", ""),
             })

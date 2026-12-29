@@ -235,7 +235,7 @@
   min-width: 120px;
 }
 
-.wrtc-textarea {
+.wrtc-app .wrtc-textarea {
   width: 100%;
   min-height: 110px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;

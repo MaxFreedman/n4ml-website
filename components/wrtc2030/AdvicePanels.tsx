@@ -33,7 +33,7 @@ export function GamePlan({ advice, plan, limits, edited, confidence }: { confide
               <button aria-expanded={shown} onClick={() => setOpen(shown ? null : a.event.id)}>
                 <span className="sim-what"><small>{i === 0 ? `Next up, ${when(a.event.date)}` : when(a.event.date)}</small><strong>{a.event.name}</strong></span>
                 <span className="sim-cat">{CATEGORIES[entry.category].label}</span>
-                <span className="sim-num"><strong>{option?.raw ? compact(option.raw) : "Team"}</strong><small>score to aim for</small></span>
+                <span className="sim-num"><strong>{option?.raw ? compact(option.raw) : CATEGORIES[entry.category].multi ? "Team" : "—"}</strong><small>score to aim for</small></span>
                 <span className="sim-num"><strong>{option ? number(option.points) : `${entry.percent}%`}</strong><small>{option ? "expected points" : "of the top, by hand"}</small></span>
                 <span className="sim-num"><strong>{option ? percentText(option.win) : ""}</strong><small>{option ? "chance to win it" : ""}</small></span>
               </button>

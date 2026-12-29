@@ -164,7 +164,7 @@ class WrtcService:
 
     def refresh_sources(self, event_id: str | None = None, source_filter: str = "both") -> dict[str, Any]:
         if not self._refresh_lock.acquire(blocking=False):
-            return {"status": "busy", "message": "A refresh is already running."}
+            return {"status": "busy", "error": "A refresh is already running."}
         self._refresh_running = True
         results: list[dict[str, Any]] = []
         try:

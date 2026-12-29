@@ -71,6 +71,14 @@ def validate_url(url: str) -> str:
     return url
 
 
+class _AllowedRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return super().redirect_request(req, fp, code, msg, headers, validate_url(newurl))
+
+
+_opener = urllib.request.build_opener(_AllowedRedirects)
+
+
 def polite_get(url: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> str:
     validate_url(url)
     host = (urllib.parse.urlparse(url).hostname or "").lower()
@@ -89,9 +97,7 @@ def polite_get(url: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> str:
             "Accept": "text/html,application/xhtml+xml,text/csv,application/json;q=0.9,*/*;q=0.5",
         },
     )
-    with urllib.request.urlopen(request, timeout=timeout) as response:
-        final_url = response.geturl()
-        validate_url(final_url)
+    with _opener.open(request, timeout=timeout) as response:
         data = response.read(MAX_RESPONSE_BYTES + 1)
         if len(data) > MAX_RESPONSE_BYTES:
             raise ValueError(f"Response exceeded {MAX_RESPONSE_BYTES} bytes limit")
@@ -252,7 +258,7 @@ def parse_3830_raw_html(html: str, event_id: str, source_url: str = "") -> list[
             cat, is_multi, is_assisted, power = classify_category(cat_text)
             op_text = data_row[c_op].strip().upper() if c_op is not None and c_op < len(data_row) else ""
             if annotation and not annotation.startswith("@"):
-                op_text = annotation.split("@")[0]
+                op_text = annotation.split("@")[0].strip()
             op_call = op_text.split()[0].strip(",") if op_text else call
             if not re.match(r"^[A-Z0-9/]{3,16}$", op_call):
                 op_call = call

@@ -1,7 +1,9 @@
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
 from unittest.mock import patch
 from typing import Any
@@ -9,6 +11,7 @@ from typing import Any
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
 
+from services.wrtc2030 import fetchers  # noqa: E402
 from services.wrtc2030.fetchers import (  # noqa: E402
     parse_3830_raw_html,
     parse_scores_csv,
@@ -186,6 +189,20 @@ class Wrtc2030StoreAndFetcherTests(unittest.TestCase):
             finally:
                 store.close()
 
+    def test_youth_import_defaults_a_missing_eligible_cell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = WrtcStore(Path(tmp) / "test.sqlite3")
+            self.addCleanup(store.close)
+            store.import_youth_payload("callsign,name,birth_year,home_qa,eligible\nK1AAA,Alex,2006,NA1\n"
+                                       "K1BBB,Alex,2006,NA1,\nK1CCC,Alex,2006,NA1,no\n")
+            self.assertEqual({y["callsign"]: y["eligible"] for y in store.list_youth()},
+                             {"K1AAA": 1, "K1BBB": 1, "K1CCC": 0})
+
+    def test_blank_operator_note_does_not_abort_the_page(self):
+        cells = "".join(f"<tr><td>{call}</td><td>100</td></tr>" for call in ("N4ML( @K1XX)", "N5ML( )", "W1AW"))
+        rows = parse_3830_raw_html(f"<table><tr><th>Call</th><th>Score</th></tr>{cells}</table>", "2026-9adx")
+        self.assertEqual([r["operator_call"] for r in rows], ["N4ML", "N5ML", "W1AW"])
+
     def test_3830_html_and_arrl_tsv_parsers(self):
         html = """
         <table>
@@ -255,6 +272,36 @@ class Wrtc2030StoreAndFetcherTests(unittest.TestCase):
             validate_url("http://169.254.169.254/latest/meta-data/")
         with self.assertRaises(ValueError):
             validate_url("file:///etc/passwd")
+
+    def test_redirect_to_a_blocked_host_is_not_followed(self):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                seen.append(self.path)
+                if self.path == "/page":
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(b"ok")
+                    return
+                host = "localhost" if self.path == "/allowed" else "127.0.0.1"
+                self.send_response(302)
+                self.send_header("Location", f"http://{host}:{self.server.server_port}/page")
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+        http = HTTPServer(("127.0.0.1", 0), Handler)
+        self.addCleanup(http.server_close)
+        threading.Thread(target=http.serve_forever, daemon=True).start()
+        self.addCleanup(http.shutdown)
+        base = f"http://localhost:{http.server_port}"
+        with patch.object(fetchers, "ALLOWED_HOSTS", {"localhost"}), patch.object(fetchers, "MIN_HOST_INTERVAL_SECONDS", 0):
+            self.assertEqual(fetchers.polite_get(base + "/allowed"), "ok")
+            seen.clear()
+            with self.assertRaisesRegex(ValueError, "allowlist"):
+                fetchers.polite_get(base + "/blocked")
+        self.assertEqual(seen, ["/blocked"])
 
 
 if __name__ == "__main__":

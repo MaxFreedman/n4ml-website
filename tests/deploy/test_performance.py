@@ -81,6 +81,8 @@ class PerformanceTests(unittest.TestCase):
         self.assertFalse(send("GET", "/status")[1]["can_edit"])
         with patch.object(self.service, "refresh_sources", return_value={"status": "done"}):
             self.assertEqual(send("POST", "/refresh", {})[0], 200)
+        with self.service._refresh_lock:
+            self.assertEqual(send("POST", "/refresh", {}), (409, {"status": "busy", "error": "A refresh is already running."}))
 
         self.assertTrue(send("GET", "/status", public=False)[1]["can_edit"])
         for edit in edits:

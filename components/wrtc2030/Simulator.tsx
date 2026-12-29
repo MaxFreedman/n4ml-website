@@ -5,7 +5,7 @@ import { compact, number, percentText } from "./format";
 import MathNotes from "./MathNotes";
 import SeasonRace from "./SeasonRace";
 import { CategoryMap, ConfidenceTag, GamePlan, SolarCard } from "./AdvicePanels";
-import { advise, areaName, confidence, multiStrength, type Outlook, type Settings, strength, strengthNeeded } from "./advisor";
+import { advise, applyEdits, areaName, confidence, type Edit, editEntry, multiStrength, type Outlook, type Settings, strength, strengthNeeded } from "./advisor";
 import {
   areaValue, Benchmarks, CATEGORIES, Category, eventLevers, familyOf, finishedEvents, Forecast, Plan, PlanEntry,
   checkedPoints, plannedPoints, quantile, requiredPercent, simulateField, simulatePlan, SimEvent
@@ -18,7 +18,8 @@ const SPREAD = [["5", "Very steady"], ["10", "Typical"], ["18", "Up and down"]];
 
 type SimRules = { events: SimEvent[]; qualification_areas: { code: string; name: string }[] };
 type Loaded = { forecast: Forecast; benchmarks: Benchmarks; outlook: Outlook };
-type Saved = { settings: Settings; byHand: Record<string, PlanEntry> };
+/** Only what the visitor chose, so everything else follows new results. */
+type Saved = { answers: Partial<Settings>; byHand: Record<string, Edit> };
 
 
 /** The value once it has stopped changing, so dragging a slider stays smooth. */
@@ -98,12 +99,18 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const [saved, setSaved] = useState<Saved>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(storageKey) || "{}");
-      return { settings: { ...usual, ...stored.settings }, byHand: stored.byHand ?? {} };
+      // Earlier versions saved every setting and the forecast behind each edited contest.
+      const answers = stored.answers ?? Object.fromEntries(Object.entries(stored.settings ?? {})
+        .filter(([key, value]) => value !== usual[key as keyof Settings]));
+      const byHand = Object.fromEntries(Object.entries<PlanEntry>(stored.byHand ?? {})
+        .map(([id, { edge, percent, ...edit }]) => [id, edge ? edit : { ...edit, percent }]));
+      return { answers, byHand };
     } catch {
-      return { settings: usual, byHand: {} };
+      return { answers: {}, byHand: {} };
     }
   });
-  const { settings, byHand } = saved;
+  const { answers, byHand } = saved;
+  const settings = useMemo<Settings>(() => ({ ...usual, ...answers }), [usual, answers]);
   const [effort, setEffort] = useState("1");
   const [spread, setSpread] = useState("10");
   const [pinned, setPinned] = useState<{ odds: number; median: number; sure: number } | null>(null);
@@ -145,7 +152,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
     me, call: forecast.call, events, finished, outlook, benchmarks, limits: forecast.limits, settings,
   }), [me, forecast, events, finished, outlook, benchmarks, settings]);
   const { advice, plan: advised } = useMemo(() => advise(adviceInput), [adviceInput]);
-  const plan = useMemo<Plan>(() => ({ ...advised, ...byHand }), [advised, byHand]);
+  const plan = useMemo(() => applyEdits(advised, advice, byHand), [advised, advice, byHand]);
   const areas = Object.keys(outlook.tops);
   const calm = useSettled(adviceInput);
   const places = useMemo(() => areas.length < 2 ? [] : areas.map((area) => {
@@ -191,19 +198,11 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
   const high = quantile(season.totals, 0.9);
   const lineMid = quantile(field.line, 0.5);
   const planned = remaining.filter((e) => plan[e.id].on);
-  const answer = (patch: Partial<Settings>) => setSaved((s) => ({ settings: { ...s.settings, ...patch }, byHand: {} }));
-  const edited = (id: string, entry: PlanEntry, patch: Partial<PlanEntry>): PlanEntry => {
-    const next = { ...entry, ...patch };
-    if (patch.percent !== undefined) return { ...next, edge: undefined };
-    if (patch.category === undefined && patch.area === undefined) return next;
-    // Look the new category up; places and teams outside the forecast keep the percentage by hand.
-    const option = next.area === settings.area && advice.find((a) => a.event.id === id)?.options.find((o) => o.category === next.category);
-    return option ? { ...next, percent: option.percent, edge: option.edge } : { ...next, edge: undefined };
-  };
-  const change = (id: string, patch: Partial<PlanEntry>) =>
-    setSaved((s) => ({ ...s, byHand: { ...s.byHand, [id]: edited(id, plan[id], patch) } }));
-  const changeAll = (patch: (entry: PlanEntry, id: string) => Partial<PlanEntry>) =>
-    setSaved((s) => ({ ...s, byHand: Object.fromEntries(Object.entries(plan).map(([id, e]) => [id, edited(id, e, patch(e, id))])) }));
+  const answer = (patch: Partial<Settings>) => setSaved((s) => ({ answers: { ...s.answers, ...patch }, byHand: {} }));
+  const change = (id: string, patch: Edit) =>
+    setSaved((s) => ({ ...s, byHand: { ...s.byHand, [id]: editEntry(advice, settings.area, id, plan[id], s.byHand[id], patch) } }));
+  const changeAll = (patch: (id: string) => Edit) =>
+    setSaved((s) => ({ ...s, byHand: Object.fromEntries(Object.entries(plan).map(([id, e]) => [id, editEntry(advice, settings.area, id, e, s.byHand[id], patch(id))])) }));
   const bestPlace = [...places].sort((a, b) => b.odds - a.odds)[0];
   const herePlace = places.find((p) => p.area === settings.area);
   const place = forecast.slots === 1 ? "the place" : `one of the ${forecast.slots} places`;
@@ -255,7 +254,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
         <fieldset>
           <legend>Contests you can do by November 2028</legend>
           <div className="sim-switch">
-            {[[10, "10, the minimum"], [14, "14, with spares"], [24, "All of them"]].map(([n, label]) => (
+            {[[forecast.limits.best, `${forecast.limits.best}, the minimum`], [14, "14, with spares"], [24, "All of them"]].map(([n, label]) => (
               <button key={n} aria-pressed={settings.contests === n} onClick={() => answer({ contests: n as number })}>{label}</button>
             ))}
           </div>
@@ -364,7 +363,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
           </label>
           <div className="sim-buttons">
             <button className="wrtc-btn" onClick={() => changeAll(() => ({ on: true }))}>Enter all</button>
-            <button className="wrtc-btn" onClick={() => changeAll((_, id) => ({ on: Boolean(me?.history.some((r) => r.family === familyOf(id))) }))}>Only my usual</button>
+            <button className="wrtc-btn" onClick={() => changeAll((id) => ({ on: Boolean(me?.history.some((r) => r.family === familyOf(id))) }))}>Only my usual</button>
             <button className="wrtc-btn" onClick={() => changeAll(() => ({ on: false }))}>Clear</button>
             <button className="wrtc-btn" onClick={() => setSaved((s) => ({ ...s, byHand: {} }))}>Back to the advice</button>
           </div>

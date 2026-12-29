@@ -82,7 +82,9 @@ class LocationTests(unittest.TestCase):
             "P3X": ("AS2", ""), "TA2AA": ("AS2", ""), "BY1AA": ("AS3", ""), "9M2AA": ("AS3", ""),
             "9V1YC": ("AS3", ""), "9M6AA": ("OC1", ""), "ZM1A": ("OC2", ""), "VL4D": ("OC2", ""),
             "FP5AA": ("NA10", "EAST"), "KL7RA": ("NA10", "ALASKA"), "WP3A": ("NA11", ""), "KH6AQ": ("OC1", ""),
-            "4U1UN": ("NA1", "W2"), "VP9/K1XX": ("NA11", ""), "K1XX/VP9": ("NA11", ""), "ES5TV": ("EU1", "SOUTH"),
+            "4U1UN": ("NA1", "W2"), "VP9/K1XX": ("NA11", ""), "K1XX/VP9": ("NA11", ""), "M/K1XX": ("EU8", ""),
+            "M/DL1ABC/P": ("EU8", ""), "R/DL1ABC": ("EU7", ""), "DL1ABC/M": ("EU3", ""), "P/DL1ABC": ("EU3", ""),
+            "ES5TV": ("EU1", "SOUTH"),
         }.items()})
 
     def test_canada(self):

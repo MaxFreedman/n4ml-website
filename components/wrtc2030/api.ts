@@ -8,7 +8,10 @@ export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
   });
-  const payload = await response.json().catch(() => ({}));
+  const payload = await response.json().catch(() => {
+    if (response.ok) throw new Error("The server sent an incomplete reply. Try again.");
+    return {};
+  });
   if (!response.ok) {
     throw new Error((payload as { error?: string }).error || `Request failed (HTTP ${response.status})`);
   }

@@ -265,30 +265,30 @@ export default function ArchivePage() {
     const pending = pendingCueRef.current;
     const resumePlayback = shouldPlay || pending?.shouldPlay || !audio.paused;
     clearPendingCue();
+    setCurrentAbsolute(target);
     const chunk = manifest.chunks.find((item) => {
       const start = Date.parse(item.start);
       return target >= start && target < start + item.duration * 1000;
     });
     if (!chunk) {
-      if (pending) audio.pause();
+      audio.pause();
+      setActiveChunk(null);
       setNotice(target < Date.parse(manifest.audioStart)
         ? `No recording — audio starts at ${formatTime(manifest.audioStart)} UTC`
         : `No recording — audio ends at ${formatTime(manifest.audioEnd)} UTC`);
-      setCurrentAbsolute(target);
       return false;
     }
+    setActiveChunk(chunk);
 
     const offset = Math.max(0, (target - Date.parse(chunk.start)) / 1000);
     const cue = (play: boolean) => {
       audio.currentTime = offset;
       setSegmentOffset(offset);
-      setCurrentAbsolute(target);
       setNotice(`Recording ${chunk.id} · ${formatDuration(offset)} into segment · log time is minute-precision`);
       if (play && audio.paused) startPlayback(audio);
     };
 
     if (audio.getAttribute("src") !== chunk.file || audio.error) {
-      setActiveChunk(chunk);
       setIsPlaying(false);
       audio.src = chunk.file;
       audio.load();
@@ -323,9 +323,8 @@ export default function ArchivePage() {
       audio.pause();
       return;
     }
-    if (!activeChunk) {
-      const contact = selected ?? contacts.find((item) => Date.parse(item.timestamp) >= Date.parse(manifest.audioStart));
-      if (!contact || !loadAbsolute(Date.parse(contact.cueTimestamp ?? contact.timestamp), true)) return;
+    if (!activeChunk || audio.error) {
+      if (!selected || !loadAbsolute(currentAbsolute ?? Date.parse(selected.cueTimestamp ?? selected.timestamp), true)) return;
     }
     void ensureAudioGraph().catch(() => setNotice("Unable to initialize stereo playback. Try again."));
     startPlayback(audio);
@@ -374,7 +373,8 @@ export default function ArchivePage() {
 
   const onTimeUpdate = () => {
     const audio = audioRef.current;
-    if (!audio || !activeChunk) return;
+    // Changing recordings, or failing to load one, fires this with a position of zero.
+    if (!audio || !activeChunk || pendingCueRef.current || audio.error) return;
     setSegmentOffset(audio.currentTime);
     setCurrentAbsolute(Date.parse(activeChunk.start) + audio.currentTime * 1000);
   };
@@ -406,6 +406,8 @@ export default function ArchivePage() {
       </main>
     );
   }
+
+  const busiest = Math.max(1, ...activity.flat());
 
   return (
     <main className="app-shell">
@@ -462,10 +464,10 @@ export default function ArchivePage() {
           {leadingGapPercent > 0 && <div className="missing-audio" style={{ width: `${leadingGapPercent}%` }}><span>no audio</span></div>}
           {trailingGapPercent > 0 && <div className="missing-audio trailing" style={{ width: `${trailingGapPercent}%` }}><span>no audio</span></div>}
           <div className="activity-lane lane-zero">
-            {activity.map((bin, index) => <i key={`a${index}`} style={{ height: `${Math.max(4, Math.min(100, bin[0] * 7))}%` }} />)}
+            {activity.map((bin, index) => <i key={`a${index}`} style={{ height: `${Math.max(4, bin[0] / busiest * 100)}%` }} />)}
           </div>
           <div className="activity-lane lane-one">
-            {activity.map((bin, index) => <i key={`b${index}`} style={{ height: `${Math.max(4, Math.min(100, bin[1] * 7))}%` }} />)}
+            {activity.map((bin, index) => <i key={`b${index}`} style={{ height: `${Math.max(4, bin[1] / busiest * 100)}%` }} />)}
           </div>
           {contestProgress !== null && <div className="playhead" style={{ left: `${Math.max(0, Math.min(100, contestProgress))}%` }}><span /></div>}
         </div>
