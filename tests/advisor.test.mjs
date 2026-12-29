@@ -16,7 +16,7 @@ const outlook = (low, unassisted, solar = flat) => ({
   qa: "NA1", model, solar,
   tops: { "NA1/W2": Object.fromEntries(families.map((f) => [f, Object.fromEntries([2024, 2025, 2026].map((y) => [y, edition(1e6, low, unassisted)]))])) },
 });
-const benchmarks = { maxima: {}, values: { "NA1/W2": Object.fromEntries(families.map((f) => [f, 1000])) } };
+const benchmarks = { values: { "NA1/W2": Object.fromEntries(families.map((f) => [f, 1000])) } };
 const input = (over = {}, settings = {}) => ({
   me: undefined, call: "ME", events, finished: new Set(), outlook: outlook(5e5), benchmarks,
   limits: { best: 10, multi: 3, away: 3, dxcc: 2 }, ...over,

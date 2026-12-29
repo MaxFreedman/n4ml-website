@@ -283,8 +283,6 @@ def _canada_area(call: str, qth: str) -> tuple[str, str]:
     prefix, digit = match.groups() if match else ("", "")
     if prefix in {"VY", "CI", "CZ", "VF", "XK", "XO"}:  # Yukon, PEI, Nunavut
         return "NA10", "WEST" if digit == "1" else "EAST"
-    if prefix in {"VO", "CH"}:
-        return "NA10", "EAST"
     return "NA10", "WEST" if digit in "45678" and digit else "EAST"
 
 

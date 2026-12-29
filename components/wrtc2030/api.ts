@@ -3,10 +3,7 @@ export const API_BASE = "/api/wrtc2030";
 export async function apiJson<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: {
-      "Content-Type": "application/json",
-      ...(init?.headers ?? {}),
-    },
+    headers: { "Content-Type": "application/json" },
   });
   const payload = await response.json().catch(() => {
     if (response.ok) throw new Error("The server sent an incomplete reply. Try again.");

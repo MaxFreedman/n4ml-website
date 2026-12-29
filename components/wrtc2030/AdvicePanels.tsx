@@ -4,7 +4,7 @@ import { compact, number, percentText } from "./format";
 import { useWidth } from "./SimCharts";
 import { CATEGORIES, familyOf, type Limits, type Plan, type SimEvent } from "./simEngine";
 
-const when = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
+export const when = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
 
 /** Shown beside every simulated result. */
 export const ConfidenceTag = ({ percent }: { percent: number }) => (

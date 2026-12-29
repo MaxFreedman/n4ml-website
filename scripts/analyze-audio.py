@@ -11,8 +11,6 @@ claim that the original log contained seconds.
 from __future__ import annotations
 
 import json
-import math
-import os
 import shutil
 import struct
 import subprocess
@@ -30,7 +28,6 @@ CACHE_PATH = ROOT / ".analysis" / "audio-features-v1.npz"
 SUMMARY_PATH = ROOT / "public" / "data" / "audio-analysis.json"
 LAME = shutil.which("lame")
 WINDOW_SECONDS = 0.5
-CACHE_VERSION = 1
 
 
 def epoch(timestamp: str) -> float:
@@ -96,10 +93,7 @@ def load_or_extract_features(manifest: dict) -> tuple[np.ndarray, np.ndarray, np
     mtimes = np.asarray([path.stat().st_mtime_ns for path in audio_paths], dtype=np.int64)
     if CACHE_PATH.exists():
         with np.load(CACHE_PATH) as cache:
-            if (
-                int(cache["version"][0]) == CACHE_VERSION
-                and np.array_equal(cache["mtimes"], mtimes)
-            ):
+            if np.array_equal(cache["mtimes"], mtimes):
                 return cache["times"], cache["levels"], cache["crest"], True
 
     all_times: list[np.ndarray] = []
@@ -118,7 +112,6 @@ def load_or_extract_features(manifest: dict) -> tuple[np.ndarray, np.ndarray, np
     CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(
         CACHE_PATH,
-        version=np.asarray([CACHE_VERSION], dtype=np.int16),
         mtimes=mtimes,
         times=times,
         levels=levels,
@@ -128,32 +121,24 @@ def load_or_extract_features(manifest: dict) -> tuple[np.ndarray, np.ndarray, np
 
 
 def smooth(values: np.ndarray, width: int) -> np.ndarray:
-    if len(values) < 2 or width <= 1:
-        return values
-    width = min(width, len(values))
     kernel = np.ones(width, dtype=np.float32) / width
     return np.convolve(values, kernel, mode="same")
 
 
 def weighted_quantile_time(times: np.ndarray, weights: np.ndarray, quantile: float) -> float:
     total = float(np.sum(weights))
-    if total <= 1e-8:
-        return float(times[min(len(times) - 1, round(quantile * (len(times) - 1)))])
     cumulative = np.cumsum(weights)
     index = int(np.searchsorted(cumulative, quantile * total, side="left"))
     return float(times[min(index, len(times) - 1)])
 
 
-def confidence_for(levels: np.ndarray, contact_count: int) -> tuple[float, str]:
-    if len(levels) < 4:
-        return 0.2, "low"
+def confidence_for(levels: np.ndarray, contact_count: int) -> str:
     dynamic_range = float(np.percentile(levels, 90) - np.percentile(levels, 20))
     score = 0.32 + min(0.43, dynamic_range / 18.0 * 0.43)
     score += 0.08 if contact_count <= 2 else 0.0
     score -= max(0, contact_count - 5) * 0.035
     score = min(0.92, max(0.2, score))
-    label = "high" if score >= 0.72 else "medium" if score >= 0.48 else "low"
-    return score, label
+    return "high" if score >= 0.72 else "medium" if score >= 0.48 else "low"
 
 
 def channel_correlation(contacts: list[dict], manifest: dict, times: np.ndarray, levels: np.ndarray) -> dict:
@@ -176,9 +161,8 @@ def channel_correlation(contacts: list[dict], manifest: dict, times: np.ndarray,
     correlations = np.zeros((2, 2), dtype=np.float32)
     for radio in range(2):
         for channel in range(2):
-            valid = np.isfinite(audio_energy[:, channel])
-            if np.std(qso_counts[valid, radio]) > 0 and np.std(audio_energy[valid, channel]) > 0:
-                correlations[radio, channel] = np.corrcoef(qso_counts[valid, radio], audio_energy[valid, channel])[0, 1]
+            if np.std(qso_counts[:, radio]) > 0 and np.std(audio_energy[:, channel]) > 0:
+                correlations[radio, channel] = np.corrcoef(qso_counts[:, radio], audio_energy[:, channel])[0, 1]
 
     direct = float(correlations[0, 0] + correlations[1, 1])
     swapped = float(correlations[0, 1] + correlations[1, 0])
@@ -193,7 +177,6 @@ def channel_correlation(contacts: list[dict], manifest: dict, times: np.ndarray,
 
 def place_contacts(
     contacts: list[dict],
-    manifest: dict,
     times: np.ndarray,
     levels: np.ndarray,
     crest: np.ndarray,
@@ -227,7 +210,7 @@ def place_contacts(
         # Crest factor mildly favors intentional tones/voice over steady receiver noise.
         crest_weight = np.clip((minute_crest - 1.0) / 3.0, 0.65, 1.35)
         weights = np.power(activity + 0.08, 1.7) * crest_weight
-        confidence, label = confidence_for(smoothed, len(group))
+        label = confidence_for(smoothed, len(group))
 
         previous = minute_start
         for index, contact in enumerate(group):
@@ -248,10 +231,7 @@ def place_contacts(
             cue_time = max(minute_start, estimate - pre_roll)
             contact["estimatedTimestamp"] = iso(estimate)
             contact["cueTimestamp"] = iso(cue_time)
-            contact["estimatedSecond"] = round(estimate - minute_start, 1)
             contact["analysisConfidence"] = label
-            contact["analysisScore"] = round(confidence, 2)
-            contact["analysisMethod"] = "channel activity weighted within Cabrillo minute"
             offsets.append(estimate - minute_start)
             label_counts[label] += 1
             mode_counts[contact["mode"]] += 1
@@ -278,7 +258,7 @@ def main() -> None:
     use_swapped_map = channel_result["suggestedMap"] == "swapped" and channel_result["strength"] >= 0.05
     channel_indices = {0: 1, 1: 0} if use_swapped_map else {0: 0, 1: 1}
     applied_channel_map = {"0": "right", "1": "left"} if use_swapped_map else {"0": "left", "1": "right"}
-    placement_result = place_contacts(contacts, manifest, times, levels, crest, channel_indices)
+    placement_result = place_contacts(contacts, times, levels, crest, channel_indices)
     summary = {
         "generatedAt": datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "source": "stereo MP3 activity envelope",
@@ -291,9 +271,7 @@ def main() -> None:
             "Cue timestamps include 4 seconds of CW pre-roll or 7 seconds of SSB pre-roll.",
         ],
     }
-    contact_data["analysis"] = summary
     manifest["channelMap"] = applied_channel_map
-    manifest["channelMapSource"] = "audio activity correlation"
     DATA_PATH.write_text(json.dumps(contact_data, separators=(",", ":")))
     MANIFEST_PATH.write_text(json.dumps(manifest, indent=2))
     SUMMARY_PATH.write_text(json.dumps(summary, indent=2))

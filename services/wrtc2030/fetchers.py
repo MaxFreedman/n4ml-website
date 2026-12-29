@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import html as html_lib
 import io
-import json
 import re
 import threading
 import time
@@ -33,26 +32,14 @@ ALLOWED_HOSTS = frozenset({
     "cqwpx.com",
     "www.cqwpx.com",
     "contests.arrl.org",
-    "www.arrl.org",
     "services.swpc.noaa.gov",
-    "arrl.org",
-    "www.darc.de",
-    "darc.de",
     "dxhf2.darc.de",
     "www.jarl.org",
     "jarl.org",
     "www.jarl.com",
     "jarl.com",
-    "www.9adx.com",
-    "9adx.com",
     "www.9adx-contest.com",
     "9adx-contest.com",
-    "www.hrs.hr",
-    "hrs.hr",
-    "www.wrtc2030.hr",
-    "wrtc2030.hr",
-    "iaru.org",
-    "www.iaru.org",
 })
 
 _host_locks: dict[str, float] = {}
@@ -79,7 +66,7 @@ class _AllowedRedirects(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_AllowedRedirects)
 
 
-def polite_get(url: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> str:
+def polite_get(url: str) -> str:
     validate_url(url)
     host = (urllib.parse.urlparse(url).hostname or "").lower()
     with _rate_lock:
@@ -97,7 +84,7 @@ def polite_get(url: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> str:
             "Accept": "text/html,application/xhtml+xml,text/csv,application/json;q=0.9,*/*;q=0.5",
         },
     )
-    with _opener.open(request, timeout=timeout) as response:
+    with _opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
         data = response.read(MAX_RESPONSE_BYTES + 1)
         if len(data) > MAX_RESPONSE_BYTES:
             raise ValueError(f"Response exceeded {MAX_RESPONSE_BYTES} bytes limit")
@@ -294,7 +281,6 @@ def parse_scores_csv(
     csv_text: str,
     event_id: str,
     source: str = "manual",
-    source_url: str = "",
 ) -> list[dict[str, Any]]:
     first_line = csv_text.splitlines()[0] if csv_text.splitlines() else ""
     delimiter = "\t" if first_line.count("\t") > first_line.count(",") else ","
@@ -330,7 +316,6 @@ def parse_scores_csv(
             "mults": parse_int(norm.get("mults") or norm.get("mult") or "0"),
             "hours": parse_float(norm.get("hours") or ""),
             "youth_flag": (norm.get("youth") or norm.get("youth_flag") or "").lower() in ("1", "true", "yes", "y"),
-            "source_url": source_url,
         })
     return rows
 

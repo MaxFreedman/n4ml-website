@@ -9,7 +9,7 @@ import math
 
 import numpy as np
 
-from common import DATA, REPO
+from common import DATA, REPO, spread
 
 rng = np.random.default_rng(2030)
 FLIPS, DRAWS = 100_000, 10_000
@@ -272,10 +272,6 @@ def bands(run):
     odds = np.array([o for a in areas for o in run[a]["odds"]])
     cut = [(odds[:, 0] >= lo) & (odds[:, 0] < hi) for lo, hi in ((0, .05), (.05, .2), (.2, .4), (.4, .6), (.6, .8), (.8, 1.01))]
     return [[*odds[c].mean(0).tolist(), int(c.sum())] for c in cut]
-
-
-def spread(v):
-    return float((np.quantile(v, .84) - np.quantile(v, .16)) / 2)
 
 
 mix = [[spread([r[2] for r in record if r[0] == low and r[1] == g]) for g in range(5)] for low in (True, False)]

@@ -6,7 +6,6 @@ import tempfile
 import threading
 import unittest
 from unittest.mock import patch
-from typing import Any
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
@@ -21,59 +20,15 @@ from services.wrtc2030.rules import WRTC_2030_RULES  # noqa: E402
 from services.wrtc2030.scoring import (  # noqa: E402
     compute_standings,
     select_best_events,
-    simulate_operator,
     weighting_factor_for,
 )
 from services.wrtc2030.server import WrtcService
 from services.wrtc2030.store import WrtcStore  # noqa: E402
 
 
-def sample_seed_data(rules: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """Generate small, clearly-labeled illustrative demo entries if the DB is empty."""
-    sample_events = ["2026-9adx", "2027-arrl-cw", "2027-wpx-ssb", "2027-iaru-hf"]
-    demo_ops = [
-        ("K1DEMO", "NA1", "W1", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("N2DEMO", "NA1", "W2", "SOABHP", 0.94, False, True, "HIGH", False),
-        ("W3DEMO", "NA1", "W3", "SOABLP", 0.88, False, False, "LOW", True),
-        ("K4DEMO", "NA2", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("N4DEMO", "NA2", "", "SOABHP", 0.91, False, True, "HIGH", True),
-        ("DL1DEMO", "EU3", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("9A1DEMO", "EU6", "", "SOABHP", 1.0, False, False, "HIGH", False),
-        ("S51DEMO", "EU6", "", "MS", 0.95, True, True, "HIGH", True),
-        ("JA1DEMO", "AS4", "", "SOABHP", 1.0, False, False, "HIGH", True),
-    ]
-    scores: list[dict[str, Any]] = []
-    for idx, eid in enumerate(sample_events):
-        base = 2_000_000 + idx * 450_000
-        for call, qa, sub, cat, ratio, is_m, is_a, pwr, _is_y in demo_ops:
-            if eid == "2027-iaru-hf" and call == "W3DEMO":
-                continue
-            scores.append({
-                "event_id": eid,
-                "source": "raw_3830",
-                "callsign": call,
-                "operator_call": call,
-                "qa": qa,
-                "sub_area": sub,
-                "home_qa": qa,
-                "category": cat,
-                "is_multi_op": is_m,
-                "is_assisted": is_a,
-                "power": pwr,
-                "raw_score": int(base * ratio),
-                "qsos": int(1400 * ratio + idx * 120),
-                "mults": int(310 * ratio + idx * 20),
-                "youth_flag": False,
-                "source_url": "",
-                "fetched_at": "demo-seed",
-            })
-    youth = [
-        {"callsign": "W3DEMO", "name": "Demo Youth NA1", "birth_year": 2005, "home_qa": "NA1", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "N4DEMO", "name": "Demo Youth NA2", "birth_year": 2004, "home_qa": "NA2", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "S51DEMO", "name": "Demo Youth EU6", "birth_year": 2003, "home_qa": "EU6", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-        {"callsign": "JA1DEMO", "name": "Demo Youth AS4", "birth_year": 2006, "home_qa": "AS4", "eligible": True, "source": "manual", "notes": "Illustrative demo entry"},
-    ]
-    return scores, youth
+def entry(call, qa, sub_area, score, **extra):
+    return {"event_id": "2026-9adx", "source": "final_sponsor", "callsign": call, "qa": qa, "sub_area": sub_area,
+            "category": "SOABHP", "raw_score": score, **extra}
 
 
 class Wrtc2030RulesAndScoringTests(unittest.TestCase):
@@ -89,36 +44,7 @@ class Wrtc2030RulesAndScoringTests(unittest.TestCase):
     def test_table5_lower_tier_raises_higher_tier_denominator(self):
         # SO_HP (lower in Table 5) scores 2,000,000; SOA_HP (higher) scores 1,000,000.
         # SOA_HP denominator must be 2,000,000 -> 500.0 pts, while SO_HP gets 1000.0 pts.
-        scores = [
-            {
-                "event_id": "2026-9adx",
-                "source": "final_sponsor",
-                "callsign": "K1SO",
-                "operator_call": "K1SO",
-                "qa": "NA1",
-                "sub_area": "W1",
-                "home_qa": "NA1",
-                "category": "SOABHP",
-                "is_multi_op": False,
-                "is_assisted": False,
-                "power": "HIGH",
-                "raw_score": 2_000_000,
-            },
-            {
-                "event_id": "2026-9adx",
-                "source": "final_sponsor",
-                "callsign": "K1SOA",
-                "operator_call": "K1SOA",
-                "qa": "NA1",
-                "sub_area": "W1",
-                "home_qa": "NA1",
-                "category": "SOABHP(A)",
-                "is_multi_op": False,
-                "is_assisted": True,
-                "power": "HIGH",
-                "raw_score": 1_000_000,
-            },
-        ]
+        scores = [entry("K1SO", "NA1", "W1", 2_000_000), entry("K1SOA", "NA1", "W1", 1_000_000, is_assisted=True)]
         result = compute_standings(scores, WRTC_2030_RULES)
         by_call = {o["operator_call"]: o for o in result["operators"]}
         self.assertEqual(by_call["K1SO"]["total_points"], 1000.0)
@@ -145,7 +71,12 @@ class Wrtc2030RulesAndScoringTests(unittest.TestCase):
         self.assertEqual(len(dropped), 2)
 
     def test_youth_excludes_standard_qualifiers(self):
-        scores, youth = sample_seed_data(WRTC_2030_RULES)
+        scores = [
+            entry("K1DEMO", "NA1", "W1", 100), entry("N2DEMO", "NA1", "W2", 94), entry("W3DEMO", "NA1", "W3", 88),
+            entry("K4DEMO", "NA2", "", 100), entry("N4DEMO", "NA2", "", 91),
+            entry("S51DEMO", "EU6", "", 95, category="MS", is_multi_op=True), entry("JA1DEMO", "AS4", "", 100),
+        ]
+        youth = [{"callsign": call} for call in ("W3DEMO", "N4DEMO", "S51DEMO", "JA1DEMO")]
         result = compute_standings(scores, WRTC_2030_RULES, youth_roster=youth)
         by_call = {o["operator_call"]: o for o in result["operators"]}
         # JA1DEMO (AS4), S51DEMO (EU6), and W3DEMO (NA1, 3 slots) qualify via standard QA slots
@@ -156,20 +87,6 @@ class Wrtc2030RulesAndScoringTests(unittest.TestCase):
         self.assertTrue(by_call["W3DEMO"]["standard_qualifier"])
         self.assertFalse(by_call["W3DEMO"]["youth_qualifier"])
         self.assertEqual([q["operator_call"] for q in result["youth_qualifiers"]], ["N4DEMO"])
-
-    def test_simulation_returns_delta_and_timeline(self):
-        scores, youth = sample_seed_data(WRTC_2030_RULES)
-        sim = simulate_operator(
-            scores,
-            WRTC_2030_RULES,
-            youth,
-            operator_call="W3DEMO",
-            home_qa="NA1",
-            projected_events=[{"event_id": "2027-iaru-hf", "percent_of_leader": 95, "power": "HIGH"}],
-        )
-        self.assertGreater(sim["delta_points"], 0)
-        self.assertEqual(len(sim["timeline"]), 24)
-        self.assertTrue(any(p["simulated"] for p in sim["timeline"]))
 
 
 class Wrtc2030StoreAndFetcherTests(unittest.TestCase):

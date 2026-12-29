@@ -13,33 +13,24 @@ type Contact = {
   radio: 0 | 1;
   estimatedTimestamp?: string;
   cueTimestamp?: string;
-  estimatedSecond?: number;
   analysisConfidence?: "high" | "medium" | "low" | "unavailable";
-  analysisScore?: number;
 };
 
 type Summary = {
   total: number;
   uniqueCalls: number;
-  byRadio: number[];
-  byMode: Record<string, number>;
   byBand: Record<string, number>;
 };
 
 type Chunk = { id: number; file: string; start: string; duration: number };
 
 type Manifest = {
-  station: string;
-  contest: string;
   operators: string[];
-  claimedScore: number;
   contestStart: string;
   contestEnd: string;
   audioStart: string;
   audioEnd: string;
-  recorderClock: string;
   channelMap: Record<string, "left" | "right">;
-  channelMapSource?: string;
   chunks: Chunk[];
 };
 
@@ -156,15 +147,11 @@ export default function ArchivePage() {
       fetchData("/data/manifest.json"),
     ]).then(([contactData, manifestData]) => {
       if (controller.signal.aborted) return;
-      const firstContact = contactData.contacts.find((contact: Contact) => {
-        const timestamp = Date.parse(contact.timestamp);
-        return timestamp >= Date.parse(manifestData.audioStart) && timestamp < Date.parse(manifestData.audioEnd);
-      }) ?? contactData.contacts[0];
       setContacts(contactData.contacts);
       setSummary(contactData.summary);
       setManifest(manifestData);
       setSwapped(manifestData.channelMap?.["0"] === "right");
-      setSelected(firstContact ?? null);
+      setSelected(contactData.contacts[0] ?? null);
     }).catch(() => {
       if (!controller.signal.aborted) {
         controller.abort();
@@ -386,15 +373,6 @@ export default function ArchivePage() {
     else setIsPlaying(false);
   };
 
-  const contestProgress = manifest && currentAbsolute
-    ? ((currentAbsolute - Date.parse(manifest.contestStart)) / (Date.parse(manifest.contestEnd) - Date.parse(manifest.contestStart))) * 100
-    : null;
-  const contestStartMs = Date.parse(manifest?.contestStart ?? "1970-01-01T00:00:00Z");
-  const contestEndMs = Date.parse(manifest?.contestEnd ?? "1970-01-01T00:00:00Z");
-  const contestDurationMs = Math.max(1, contestEndMs - contestStartMs);
-  const leadingGapPercent = manifest ? Math.max(0, ((Date.parse(manifest.audioStart) - contestStartMs) / contestDurationMs) * 100) : 0;
-  const trailingGapPercent = manifest ? Math.max(0, ((contestEndMs - Date.parse(manifest.audioEnd)) / contestDurationMs) * 100) : 0;
-
   if (!summary || !manifest) {
     return (
       <main className="loading">
@@ -407,6 +385,11 @@ export default function ArchivePage() {
     );
   }
 
+  const contestStartMs = Date.parse(manifest.contestStart);
+  const contestEndMs = Date.parse(manifest.contestEnd);
+  const contestDurationMs = contestEndMs - contestStartMs;
+  const contestProgress = currentAbsolute ? ((currentAbsolute - contestStartMs) / contestDurationMs) * 100 : null;
+  const trailingGapPercent = Math.max(0, ((contestEndMs - Date.parse(manifest.audioEnd)) / contestDurationMs) * 100);
   const busiest = Math.max(1, ...activity.flat());
 
   return (
@@ -461,8 +444,7 @@ export default function ArchivePage() {
         </div>
         <div className="timeline-axis"><span>12:00</span><span>18:00</span><span>00:00</span><span>06:00</span><span>12:00</span></div>
         <div className="timeline" onClick={clickTimeline} onKeyDown={keyTimeline} role="slider" aria-label="Seek contest timeline" aria-valuemin={0} aria-valuemax={24} aria-valuenow={Math.max(0, Math.min(24, ((currentAbsolute ?? contestStartMs) - contestStartMs) / 3_600_000))} aria-valuetext={formatFullTime(currentAbsolute ?? contestStartMs)} tabIndex={0}>
-          {leadingGapPercent > 0 && <div className="missing-audio" style={{ width: `${leadingGapPercent}%` }}><span>no audio</span></div>}
-          {trailingGapPercent > 0 && <div className="missing-audio trailing" style={{ width: `${trailingGapPercent}%` }}><span>no audio</span></div>}
+          {trailingGapPercent > 0 && <div className="missing-audio trailing" style={{ width: `${trailingGapPercent}%` }} />}
           <div className="activity-lane lane-zero">
             {activity.map((bin, index) => <i key={`a${index}`} style={{ height: `${Math.max(4, bin[0] / busiest * 100)}%` }} />)}
           </div>

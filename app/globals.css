@@ -11,7 +11,6 @@
   --line: #d9d6c5;
   --orange: #ed9265;
   --orange-dark: #ab4829;
-  --cyan: #13a6b3;
   --green: #53b578;
   --navy: #183e32;
   --radio0: #b54f2a;
@@ -64,9 +63,7 @@ button { color: inherit; }
 .lane-one { bottom: 0; }
 .lane-one i { background: var(--radio1); }
 .missing-audio { position: absolute; inset: 0 auto 0 0; z-index: 3; background: repeating-linear-gradient(135deg, rgba(16,39,49,.14) 0 4px, rgba(16,39,49,.03) 4px 8px); border-right: 1px dashed #52656d; }
-.missing-audio span { position: absolute; left: 6px; bottom: 4px; font-size: 8px; color: #43545c; text-transform: uppercase; white-space: nowrap; }
 .missing-audio.trailing { left: auto; right: 0; min-width: 2px; border-right: 0; border-left: 1px dashed #52656d; }
-.missing-audio.trailing span { display: none; }
 .playhead { position: absolute; z-index: 5; top: 0; bottom: 0; width: 2px; background: white; box-shadow: 0 0 0 1px rgba(16,39,49,.35), 0 0 12px rgba(16,39,49,.35); pointer-events: none; }
 .playhead span { position: absolute; top: -5px; left: -4px; width: 10px; height: 10px; background: white; transform: rotate(45deg); border: 1px solid #53656d; }
 
@@ -186,7 +183,6 @@ button { color: inherit; }
 
 /* Quiet motion and clear keyboard navigation. */
 a, button { -webkit-tap-highlight-color: transparent; }
-:focus-visible { outline: 3px solid var(--orange-dark); outline-offset: 5px; }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -202,8 +198,6 @@ a, button { -webkit-tap-highlight-color: transparent; }
 @media (max-width: 909px) {
   .topbar { padding: 14px 18px; min-height: 78px; gap: 12px; }
   .operator-card { display: none; }
-  .brand-mark { font-size: 25px; }
-  .brand-lockup h1 { font-size: 18px; }
   .timeline-section { padding: 20px 18px; }
   .timeline-legend .audio-coverage { display: none; }
   .workspace-grid { display: flex; flex-direction: column; }
@@ -249,8 +243,4 @@ a, button { -webkit-tap-highlight-color: transparent; }
 .radio-tag,.mode-tag { border-radius:6px; }
 @media(max-width:640px) {
   .brand-mark,.wrtc-mark { font-size:18px; padding:9px; }
-}
-@media(prefers-reduced-motion:reduce) {
-  html { scroll-behavior:auto; }
-  .on-air-strip > span.pulse { animation:none; }
 }

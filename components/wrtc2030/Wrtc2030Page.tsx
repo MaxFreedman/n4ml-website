@@ -8,10 +8,7 @@ type WrtcEvent = {
   name: string;
   short_name?: string;
   date: string;
-  max_points: number;
   source_3830_url?: string;
-  source_sponsor_url?: string;
-  score_counts?: Record<string, number>;
 };
 
 type QualificationArea = {
@@ -21,11 +18,8 @@ type QualificationArea = {
 };
 
 type Rules = {
-  title: string;
   cycle: string;
   standard_best_n: number;
-  standard_max_multi_op: number;
-  standard_max_out_of_area: number;
   youth_best_n: number;
   youth_max_out_of_area: number;
   youth_slots: number;
@@ -41,14 +35,10 @@ type EventScore = {
   callsign: string;
   qa: string;
   source: string;
-  category: string;
   raw_score: number;
   stages?: Record<string, number>;
   source_url: string;
   wrtc_points: number;
-  weighting_factor: number;
-  is_multi_op: boolean;
-  is_out_of_area: boolean;
   is_void: boolean;
 };
 
@@ -58,47 +48,27 @@ type OperatorStanding = {
   events_entered: number;
   events_counted: number;
   total_points: number;
-  youth_events_counted: number;
   youth_total_points: number;
   is_youth: boolean;
   youth_reason: string;
-  youth_name: string;
-  birth_year: number | null;
   standard_qualifier: boolean;
   dxcc_limited: boolean;
   youth_qualifier: boolean;
   youth_rank?: number;
-  youth_gap_to_cutoff?: number;
   qa_rank: number | null;
-  qa_slots: number;
   gap_to_cutoff: number | null;
-  counted_events: EventScore[];
   all_events: EventScore[];
-};
-
-type QaSummary = {
-  code: string;
-  name: string;
-  slots: number;
-  operator_count: number;
-  cutoff_points: number | null;
-  leader_call: string | null;
-  leader_points: number | null;
 };
 
 type StandingsResponse = {
   page: number;
   pages: number;
-  page_size: number;
   matching_operators: number;
   operators: OperatorStanding[];
-  qa_summaries: QaSummary[];
   youth_qualifiers: OperatorStanding[];
-  youth_candidates_count: number;
   youth_cutoff_points: number | null;
   total_operators: number;
   total_scores: number;
-  source_mode: string;
 };
 
 type YouthEntry = {
@@ -109,7 +79,6 @@ type YouthEntry = {
   eligible: number;
   source: string;
   notes: string;
-  updated_at?: string;
 };
 
 type FetchRun = {
@@ -118,17 +87,14 @@ type FetchRun = {
   source: string;
   status: string;
   records_count: number;
-  url: string;
   message: string;
   fetched_at: string;
 };
 
 type StatusResponse = {
   can_edit: boolean;
-  refresh_running: boolean;
   score_counts: Record<string, Record<string, number>>;
   recent_runs: FetchRun[];
-  youth_count: number;
 };
 
 type Tab = "standings" | "simulator" | "youth" | "sources";
@@ -236,14 +202,14 @@ export default function Wrtc2030Page() {
     return map;
   }, [rules]);
 
-  const triggerRefresh = async (eventId?: string, source: "both" | "raw_3830" | "raw_sponsor" | "final_sponsor" = "both") => {
+  const triggerRefresh = async (eventId?: string) => {
     setRefreshing(true);
     setNotice(null);
     setError(null);
     try {
       const res = await apiJson<{ results: Array<{ status: string; count: number; event_id: string; source: string; message: string }> }>("/refresh", {
         method: "POST",
-        body: JSON.stringify({ event_id: eventId || undefined, source }),
+        body: JSON.stringify({ event_id: eventId }),
       });
       const okCount = res.results.filter((r) => r.status === "ok").length;
       const errCount = res.results.filter((r) => r.status === "error").length;
@@ -367,7 +333,7 @@ export default function Wrtc2030Page() {
           </button>
           <button
             className="wrtc-btn wrtc-btn-primary"
-            onClick={() => void triggerRefresh(undefined, "both")}
+            onClick={() => void triggerRefresh()}
             disabled={refreshing}
           >
             {refreshing ? "Pulling scores…" : "Pull 3830 & Sponsor Scores"}
@@ -607,7 +573,6 @@ export default function Wrtc2030Page() {
                   <tbody>
                     {standings.operators
                       .filter((o) => o.is_youth)
-                      .sort((a, b) => (a.youth_rank ?? 999) - (b.youth_rank ?? 999) || b.youth_total_points - a.youth_total_points)
                       .map((op) => (
                         <tr key={op.operator_call}>
                           <td className="wrtc-mono">{op.standard_qualifier ? "Std" : `#${op.youth_rank ?? "—"}`}</td>
@@ -708,7 +673,7 @@ export default function Wrtc2030Page() {
               </div>
 
               {status?.can_edit && <div style={{ marginTop: 16 }}>
-                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--w-muted)", marginBottom: 6 }}>
+                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
                   Bulk Import Youth Roster (CSV or JSON)
                 </label>
                 <textarea
@@ -754,7 +719,7 @@ export default function Wrtc2030Page() {
                           <td className="wrtc-mono">{ev.date}</td>
                           <td>
                             <strong>{ev.name}</strong>
-                            <div style={{ fontSize: 11, color: "var(--w-muted)" }}>
+                            <div style={{ fontSize: 11, color: "var(--muted)" }}>
                               {ev.source_3830_url || counts.raw_3830 ? "3830 linked" : "3830 auto-discovery"} ·{" "}
                               {counts.final_sponsor ? "Final results imported" : counts.raw_sponsor ? "Awaiting log checking" : "Awaiting sponsor results"}
                             </div>
@@ -767,7 +732,7 @@ export default function Wrtc2030Page() {
                             <button
                               className="wrtc-btn"
                               disabled={refreshing || ev.date > new Date().toISOString().slice(0, 10)}
-                              onClick={() => void triggerRefresh(ev.id, "both")}
+                              onClick={() => void triggerRefresh(ev.id)}
                             >
                               Pull
                             </button>

@@ -1,6 +1,6 @@
 // Chooses contests and categories: forecasts each winning score, then finds where this operator earns most.
 import {
-  areaValue, CATEGORIES, clamp, familyOf, simulatePlan,
+  areaValue, CATEGORIES, clamp, familyOf, quantile, simulatePlan,
   type Benchmarks, type Category, type Contender, type Edge, type Limits, type Plan, type PlanEntry, type SimEvent,
 } from "./simEngine.ts";
 
@@ -93,14 +93,6 @@ export function forecastTop(outlook: Outlook, area: string, event: Pick<SimEvent
   const usual = best + Math.log(typical[family]?.[where]?.[tier] ?? (isLow(tier) ? 0.35 : 0.9));
   const own = average(tier);
   return { mean: Math.min(best, own === null ? usual : 0.7 * own + 0.3 * usual), sd };
-}
-
-function weightedQuantile(items: [value: number, weight: number][], q: number): number {
-  const sorted = [...items].sort((a, b) => a[0] - b[0]);
-  const total = sorted.reduce((sum, [, w]) => sum + w, 0);
-  let passed = 0;
-  for (const [value, weight] of sorted) if ((passed += weight) >= q * total) return value;
-  return sorted[sorted.length - 1][0];
 }
 
 export type Strength = { overall: number; sd: number; cw: number; ssb: number; results: number; lowRecord: number };
@@ -331,7 +323,7 @@ const FIFTHS = [-1.28, -0.52, 0, 0.52, 1.28];
 export function confidence(input: Parameters<typeof simulatePlan>[0], trials = 500): Confidence {
   const { plan, doubt = 0, lowDoubt = 0, lowRecord = 0 } = input;
   const line = input.line.subarray(0, trials);
-  const odds: [number, number][] = [];
+  const odds: number[] = [];
   for (const a of doubt ? FIFTHS : [0]) for (const b of lowDoubt ? FIFTHS : [0]) {
     const shifted = Object.fromEntries(Object.entries(plan).map(([id, entry]) => {
       const shift = a * doubt + b * lowDoubt * ((isLow(entry.category) ? 1 : 0) - lowRecord);
@@ -339,9 +331,9 @@ export function confidence(input: Parameters<typeof simulatePlan>[0], trials = 5
         ? { ...entry, edge: { ...entry.edge, mean: entry.edge.mean + shift } }
         : { ...entry, percent: clamp(entry.percent * Math.exp(shift), 0, 100) }];
     }));
-    odds.push([simulatePlan({ ...input, plan: shifted, line, doubt: 0, lowDoubt: 0, withPath: false }).odds, 1]);
+    odds.push(simulatePlan({ ...input, plan: shifted, line, doubt: 0, lowDoubt: 0, withPath: false }).odds);
   }
-  const low = weightedQuantile(odds, 0.1), high = weightedQuantile(odds, 0.9);
+  const low = quantile(odds, 0.1), high = quantile(odds, 0.9);
   return { low, high, percent: Math.round(clamp(1 - (high - low), 0.05, 0.95) * 100) };
 }
 

@@ -15,12 +15,12 @@ from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .locations import entity_for, official_2026, station_area
+    from .locations import official_2026, station_area
     from .scoring import EventScores, event_max_points, limited_dxcc, select_best_events, weighting_factor_for
     from .fetchers import polite_get
     from .sources import fetch_event_source
 else:
-    from locations import entity_for, official_2026, station_area
+    from locations import official_2026, station_area
     from scoring import EventScores, event_max_points, limited_dxcc, select_best_events, weighting_factor_for
     from fetchers import polite_get
     from sources import fetch_event_source
@@ -261,18 +261,9 @@ class History:
     # --- Serving ---------------------------------------------------------------------
 
     def benchmarks(self) -> dict[str, Any]:
-        """Average Maximum Event Score over the latest two editions, and contest values, by area."""
-        season = {(e["family"], e["year"]) for e in self.season()}
-        scores: dict[str, dict[str, dict[str, list[int]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-        for r in self._all("SELECT * FROM maxima"):
-            if (r["family"], r["year"]) in season:
-                for tier, best in json.loads(r["scores"]).items():
-                    if best:
-                        scores[r["area"]][r["family"]][tier].append(best)
+        """Contest values by area."""
         areas = [f"{a['code']}/{sub}" for a in self.rules["qualification_areas"] for sub in a["sub_areas"] or [""]]
         return {
-            "maxima": {area: {f: {t: round(sum(v) / len(v)) for t, v in tiers.items()} for f, tiers in fams.items()}
-                       for area, fams in scores.items()},
             "values": {area: {f: event_max_points(e, "", *area.split("/")) for f, e in self.families.items()}
                        for area in areas},
         }
@@ -327,12 +318,10 @@ class History:
             op_home = now["home_qa"] if now else person["home_qa"] if person else home if op == call else area
             if op == call and not youth_race:
                 op_home = area
-            entity = entity_for(op)
             field.append({
                 "call": op,
                 "home_qa": op_home,
                 "dxcc": None if youth_race else limited_dxcc(op, op_home),
-                "country": entity.dxcc if entity else "",
                 "live": [{"event_id": e["event_id"], "callsign": e["callsign"], "points": e["wrtc_points"],
                           "multi": e["is_multi_op"], "away": e["qa"] != op_home,
                           **({"raw": e["raw_score"], "low": e["power"] != "HIGH",
@@ -361,7 +350,6 @@ class History:
             editions[r["family"]].append(r["year"])
         return {
             "race": "YOUTH" if youth_race else area,
-            "race_name": "Youth Team Leader, worldwide" if youth_race else areas[area]["name"],
             "call": call,
             "station_area": f"{area}/{sub_area}",
             "slots": slots,

@@ -1,23 +1,17 @@
 """Print the simulator's provisional-score distributions. Cache sponsor snapshots before rollover."""
-import argparse
 import json
 import re
-import sqlite3
-from pathlib import Path
 
-from common import DATA, RESULTS
+from common import DATA, database
 from services.wrtc2030 import raw, sources
 from services.wrtc2030.adjudication import distribution
 
-parser = argparse.ArgumentParser()
-parser.add_argument("--cache", type=Path, default=DATA / "checking")
-parser.add_argument("--db", type=Path, default=RESULTS)
-args = parser.parse_args()
-args.cache.mkdir(parents=True, exist_ok=True)
+CACHE = DATA / "checking"
+CACHE.mkdir(parents=True, exist_ok=True)
 
 
 def snapshot(name, url):
-    path = args.cache / name
+    path = CACHE / name
     if not path.exists():
         path.write_text(sources.http.polite_get(url))
     return path.read_text()
@@ -33,9 +27,9 @@ official = snapshot("ent", "https://www.jarl.org/English/4_Library/A-4-3_Contest
 raw_aa = match(raw.asian(aa, "2026", "cw"), {r["callsign"]: r["raw_score"]
                                           for r in sources.html_scores(official, "2026", "aa-cw")})
 claims = {}
-db = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+db = database()
 for key, name in sources.NAMES.items():
-    path = args.cache / key
+    path = CACHE / key
     if not path.exists():
         catalog = snapshot("catalog", sources.ROOT + "contests.php")
         url = next(u for u, title in sources.links(catalog, sources.ROOT, r"/listeditions\.php") if title == name)

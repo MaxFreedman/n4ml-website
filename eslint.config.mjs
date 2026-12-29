@@ -10,9 +10,6 @@ const eslintConfig = defineConfig([
   globalIgnores([
     "dist/**",
     "public/**",
-    ".next/**",
-    ".vinext/**",
-    ".wrangler/**",
     "node_modules/**",
   ]),
   eslint.configs.recommended,
@@ -26,7 +23,6 @@ const eslintConfig = defineConfig([
       globals: {
         ...globals.browser,
         ...globals.node,
-        ...globals.serviceworker,
       },
     },
     settings: {

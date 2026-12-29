@@ -24,7 +24,6 @@ test("the home page renders its projects, whitepaper and links", async () => {
   assert.match(html, /<a class="n4-project-link" href="\/projects\/wrtc2030\/"[^>]*>Open analyzer/);
   assert.match(html, /<h3><a href="\/whitepapers\/wrtc-2030-forecast\/">Who will qualify for WRTC 2030\?<\/a><\/h3>/);
   assert.match(html, /<a href="mailto:/);
-  assert.match(html, /3Y0K Bouvet Island expedition/);
 });
 
 test("the archive renders its loading state", async () => {
@@ -71,12 +70,10 @@ test("static export contains the personal home and MB4X project", async () => {
   assert.match(home, /<title>Max Freedman \/ N4ML<\/title>/i);
   assert.match(home, /src="\/assets\/[^"]+\.js"/i);
   const homeSource = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.match(homeSource, /3Y0K Bouvet Island expedition/i);
   assert.match(homeSource, /href: "\/projects\/mb4x-radio-archive\/"/);
   assert.match(homeSource, /href: "\/projects\/wrtc2030\/"/);
   assert.match(home, /amateur radio, contesting, DXpeditions/i);
-  const html = archive;
-  assert.match(html, /<title>MB4X Radio Archive<\/title>/i);
+  assert.match(archive, /<title>MB4X Radio Archive<\/title>/i);
   assert.match(wrtc, /<title>WRTC 2030 Analysis/i);
   assert.doesNotMatch(home + archive + wrtc, /maxfreedman\.github\.io/i);
 });

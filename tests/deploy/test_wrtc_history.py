@@ -44,7 +44,6 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([c["call"] for c in forecast["field"][:1]], ["DL1QQQ"])
         self.assertEqual(self.contender(forecast, "DL2QQQ")["history"][0]["points"], 500)
         self.assertEqual(self.contender(forecast, "DL3QQQ")["history"][0]["points"], 900)
-        self.assertEqual(self.history.benchmarks()["maxima"]["EU3/"]["cqww-cw"]["SO_HP"], 100)
 
     def test_past_multi_single_results_keep_their_power(self):
         for family in ("cqww-cw", "arrl-cw"):  # The 900-point ARRL value makes 0.8 look like 0.9 of 800.

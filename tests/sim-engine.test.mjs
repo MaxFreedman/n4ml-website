@@ -9,7 +9,7 @@ const families = Array.from({ length: 12 }, (_, i) => `c${i}`);
 const events = ["2027", "2028"].flatMap((y) => families.map((f, i) => ({
   id: `${y}-${f}`, name: f, date: `${y}-${String(i + 1).padStart(2, "0")}-10`,
 })));
-const benchmarks = { maxima: {}, values: { "NA1/W1": Object.fromEntries(families.map((f) => [f, 1000])) } };
+const benchmarks = { values: { "NA1/W1": Object.fromEntries(families.map((f) => [f, 1000])) } };
 const editions = Object.fromEntries(families.map((f) => [f, [2024, 2025]]));
 const rival = (call, share, extra = {}) => ({
   call, home_qa: "NA1", country: "K", dxcc: null, live: [], official_2026: null,

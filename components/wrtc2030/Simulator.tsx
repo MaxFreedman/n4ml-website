@@ -4,7 +4,7 @@ import { DistributionChart, SeasonPath } from "./SimCharts";
 import { compact, number, percentText } from "./format";
 import MathNotes from "./MathNotes";
 import SeasonRace from "./SeasonRace";
-import { CategoryMap, ConfidenceTag, GamePlan, SolarCard } from "./AdvicePanels";
+import { CategoryMap, ConfidenceTag, GamePlan, SolarCard, when } from "./AdvicePanels";
 import { advise, applyEdits, areaName, confidence, type Edit, editEntry, multiStrength, type Outlook, type Settings, strength, strengthNeeded } from "./advisor";
 import {
   areaValue, Benchmarks, CATEGORIES, Category, eventLevers, familyOf, finishedEvents, Forecast, Plan, PlanEntry,
@@ -376,11 +376,10 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
             const family = familyOf(event.id);
             const top = entry.area === settings.area ? advice.find((a) => a.event.id === event.id)?.options.find((o) => o.category === entry.category)?.raw : undefined;
             const lever = levers[event.id] ?? { odds: 0, points: 0 };
-            const when = new Date(`${event.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", year: "numeric" });
             if (done) {
               return (
                 <li key={event.id} className="done">
-                  <span className="sim-event"><strong>{event.name}</strong><small>{when}</small></span>
+                  <span className="sim-event"><strong>{event.name}</strong><small>{when(event.date)}</small></span>
                   <span className="sim-result">{actual ? <>
                     {number(actual.points)} points as {actual.callsign} · {actual.source === "final_sponsor" ? "final" : actual.source === "raw_sponsor" ? "sponsor raw" : actual.source === "raw_3830" ? "3830 claim" : "recorded"}
                     {checking.has(event.id) && <small style={{ display: "block" }}>{checking.get(event.id)}</small>}
@@ -392,7 +391,7 @@ function Race({ events, loaded }: { events: SimEvent[]; loaded: Loaded }) {
               <li key={event.id} className={entry.on ? "" : "off"}>
                 <div className="sim-event">
                   <input id={`on-${event.id}`} type="checkbox" checked={entry.on} onChange={(e) => change(event.id, { on: e.target.checked })} />
-                  <label htmlFor={`on-${event.id}`}><strong>{event.name}</strong><small>{when}, worth {areaValue(benchmarks, entry.area, family)}</small></label>
+                  <label htmlFor={`on-${event.id}`}><strong>{event.name}</strong><small>{when(event.date)}, worth {areaValue(benchmarks, entry.area, family)}</small></label>
                 </div>
                 <span className="sim-slide">
                   <input type="range" min={0} max={100} value={entry.percent} disabled={!entry.on} aria-label={`${event.name}, percent of top score`}

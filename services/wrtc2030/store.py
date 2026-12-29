@@ -43,10 +43,7 @@ CREATE TABLE IF NOT EXISTS scores (
     PRIMARY KEY (event_id, source, callsign)
 );
 
-CREATE INDEX IF NOT EXISTS idx_scores_event ON scores(event_id, source);
 CREATE INDEX IF NOT EXISTS idx_scores_station ON scores(event_id, callsign, source);
-CREATE INDEX IF NOT EXISTS idx_scores_operator ON scores(operator_call);
-CREATE INDEX IF NOT EXISTS idx_scores_qa ON scores(qa);
 
 CREATE TABLE IF NOT EXISTS youth_roster (
     callsign TEXT PRIMARY KEY,
@@ -77,14 +74,6 @@ CREATE TABLE IF NOT EXISTS fetch_runs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_fetch_runs_event ON fetch_runs(event_id, source, fetched_at);
-
-CREATE TABLE IF NOT EXISTS operator_overrides (
-    callsign TEXT PRIMARY KEY,
-    home_qa TEXT NOT NULL DEFAULT '',
-    exclude_standard INTEGER NOT NULL DEFAULT 0,
-    notes TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL
-);
 """
 
 
@@ -98,7 +87,6 @@ class WrtcStore:
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL;")
-            self._conn.execute("PRAGMA foreign_keys=ON;")
             self._conn.executescript(SCHEMA)
             if "operators" not in {r["name"] for r in self._conn.execute("PRAGMA table_info(station_locations)")}:
                 self._conn.execute("ALTER TABLE station_locations ADD COLUMN operators TEXT")
@@ -174,7 +162,6 @@ class WrtcStore:
                 """,
                 prepared,
             )
-            self._conn.commit()
             self.revision += 1
         return len(prepared)
 
@@ -380,11 +367,6 @@ class WrtcStore:
                 writer.writerow({k: r.get(k, "") for k in fieldnames})
             return buf.getvalue()
         return json.dumps({"youth": rows, "exportedAt": utc_now_iso()}, indent=2)
-
-    def get_operator_overrides(self) -> dict[str, dict[str, Any]]:
-        with self._lock:
-            cur = self._conn.execute("SELECT * FROM operator_overrides")
-            return {r["callsign"]: dict(r) for r in cur.fetchall()}
 
     def station_locations(self) -> dict[str, tuple[str, str | None]]:
         """Submission URL -> (reported QTH, operators or None if not read yet)."""

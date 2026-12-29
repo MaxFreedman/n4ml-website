@@ -12,7 +12,6 @@ import http.client
 from datetime import date, datetime, timezone
 import logging
 import json
-import os
 import re
 import threading
 import urllib.parse
@@ -27,7 +26,7 @@ try:
     from .history import History
     from .locations import needs_reported_location, station_area
     from .rules import WRTC_2030_RULES
-    from .scoring import compute_standings, simulate_operator
+    from .scoring import compute_standings
     from .store import WrtcStore
 except ImportError:
     import adjudication
@@ -36,7 +35,7 @@ except ImportError:
     from history import History  # type: ignore[no-redef]
     from locations import needs_reported_location, station_area  # type: ignore[no-redef]
     from rules import WRTC_2030_RULES  # type: ignore[no-redef]
-    from scoring import compute_standings, simulate_operator  # type: ignore[no-redef]
+    from scoring import compute_standings  # type: ignore[no-redef]
     from store import WrtcStore  # type: ignore[no-redef]
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
@@ -48,7 +47,6 @@ class WrtcService:
         self.store = WrtcStore(db_path)
         self.history = History(Path(db_path).with_name(Path(db_path).stem + "-history.sqlite3"), self.rules)
         self._refresh_lock = threading.Lock()
-        self._refresh_running = False
 
         # Only retain one ranking snapshot on the small VPS. Concurrent readers
         # share a single computation, including across page and QA changes.
@@ -165,7 +163,6 @@ class WrtcService:
     def refresh_sources(self, event_id: str | None = None, source_filter: str = "both") -> dict[str, Any]:
         if not self._refresh_lock.acquire(blocking=False):
             return {"status": "busy", "error": "A refresh is already running."}
-        self._refresh_running = True
         results: list[dict[str, Any]] = []
         try:
             events = (
@@ -226,7 +223,6 @@ class WrtcService:
                         results.append({"event_id": event["id"], "source": src, "status": "error", "count": 0, "message": msg})
             return {"status": "done", "results": results}
         finally:
-            self._refresh_running = False
             self._refresh_lock.release()
 
 
@@ -267,11 +263,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             return "X-Real-IP" not in self.headers
 
         def _read_body(self) -> bytes:
-            length_raw = self.headers.get("Content-Length", "0")
-            try:
-                length = int(length_raw)
-            except ValueError as exc:
-                raise ValueError("Invalid Content-Length") from exc
+            length = int(self.headers.get("Content-Length", "0"))
             if length < 0 or length > MAX_REQUEST_BYTES:
                 raise ValueError(f"Request body must be between 0 and {MAX_REQUEST_BYTES} bytes")
             return self.rfile.read(length) if length else b""
@@ -299,22 +291,11 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, service.rules)
                     return
 
-                if path == "/api/wrtc2030/events":
-                    counts = service.store.get_score_counts()
-                    events = [
-                        {**e, "score_counts": counts.get(e["id"], {})}
-                        for e in service.rules["events"]
-                    ]
-                    self._send_json(200, {"events": events})
-                    return
-
                 if path == "/api/wrtc2030/status":
                     self._send_json(200, {
                         "can_edit": self._can_edit(),
-                        "refresh_running": service._refresh_running,
                         "score_counts": service.store.get_score_counts(),
                         "recent_runs": service.store.get_latest_fetch_runs(50),
-                        "youth_count": len(service.store.list_youth()),
                     })
                     return
 
@@ -346,40 +327,15 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                     self._send_json(200, service.history.outlook(query.get("qa", ["NA1"])[0]))
                     return
 
-                match_op = re.fullmatch(r"/api/wrtc2030/operator/([A-Za-z0-9/%-]+)", path)
-                if match_op:
-                    call = urllib.parse.unquote(match_op.group(1)).upper()
-                    source = query.get("source", ["best"])[0]
-                    standings = service.rankings(source)
-                    found = next((o for o in standings["operators"] if o["operator_call"] == call), None)
-                    if not found:
-                        self._send_json(404, {"error": f"Operator {call} not found"})
-                        return
-                    self._send_json(200, found)
-                    return
-
                 if path == "/api/wrtc2030/youth":
                     self._send_json(200, {"youth": service.store.list_youth()})
                     return
 
                 if path == "/api/wrtc2030/youth/export":
-                    fmt = query.get("format", ["json"])[0].lower()
-                    if fmt == "csv":
-                        body = service.store.export_youth("csv").encode("utf-8")
-                        self._send(
-                            200,
-                            body,
-                            "text/csv; charset=utf-8",
-                            {"Content-Disposition": 'attachment; filename="wrtc2030-youth-roster.csv"'},
-                        )
-                    else:
-                        body = service.store.export_youth("json").encode("utf-8")
-                        self._send(
-                            200,
-                            body,
-                            "application/json; charset=utf-8",
-                            {"Content-Disposition": 'attachment; filename="wrtc2030-youth-roster.json"'},
-                        )
+                    fmt = "csv" if query.get("format", ["json"])[0].lower() == "csv" else "json"
+                    self._send(200, service.store.export_youth(fmt).encode("utf-8"),
+                               "text/csv; charset=utf-8" if fmt == "csv" else "application/json; charset=utf-8",
+                               {"Content-Disposition": f'attachment; filename="wrtc2030-youth-roster.{fmt}"'})
                     return
 
                 self._send_json(404, {"error": "Not found"})
@@ -397,33 +353,6 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                 if path != "/api/wrtc2030/refresh" and not self._can_edit():
                     self._read_body()
                     self._send_json(403, {"error": "Editing is only available on the server"})
-                    return
-
-                if path == "/api/wrtc2030/simulate":
-                    body = self._read_json()
-                    op_call = str(body.get("operator_call") or "")
-                    home_qa = body.get("home_qa") or None
-                    source = str(body.get("source") or "best")
-                    if source not in ("best", "raw_3830", "raw_sponsor", "final_sponsor", "manual"):
-                        self._send_json(400, {"error": "Invalid source"})
-                        return
-                    projected = body.get("projected_events") or []
-                    if not isinstance(projected, list):
-                        self._send_json(400, {"error": "projected_events must be a list"})
-                        return
-                    # Serialize simulations with cache fills on the single-core host.
-                    with service._ranking_lock:
-                        baseline = service.rankings(source)
-                        result = simulate_operator(
-                            service.store.get_scores(source_mode=source),
-                            service.rules,
-                            service.store.list_youth(),
-                            operator_call=op_call,
-                            home_qa=home_qa,
-                            projected_events=projected,
-                            baseline=baseline,
-                        )
-                    self._send_json(200, result)
                     return
 
                 if path == "/api/wrtc2030/youth":
@@ -477,8 +406,6 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
                 self._send_json(404, {"error": "Not found"})
             except ValueError as exc:
                 self._send_json(400, {"error": str(exc)})
-            except json.JSONDecodeError as exc:
-                self._send_json(400, {"error": f"Invalid JSON: {exc}"})
             except Exception as exc:  # noqa: BLE001
                 self._send_json(500, {"error": str(exc)})
 
@@ -502,13 +429,9 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run the WRTC 2030 analysis API server")
-    parser.add_argument("--host", default=os.environ.get("WRTC2030_HOST", "127.0.0.1"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("WRTC2030_PORT", "8787")))
-    parser.add_argument(
-        "--db",
-        default=os.environ.get("WRTC2030_DB", "/var/lib/n4ml-wrtc2030/wrtc2030.sqlite3"),
-    )
-    parser.add_argument("--no-seed", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--db", default="/var/lib/n4ml-wrtc2030/wrtc2030.sqlite3")
     args = parser.parse_args()
 
     service = WrtcService(args.db)
