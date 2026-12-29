@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import gzip
+import hmac
+import os
 import http.client
 from datetime import date, datetime, timezone
 import logging
@@ -20,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from .release import fingerprint
     from . import adjudication
     from .sources import fetch_event_source
     from .fetchers import parse_scores_csv, submission_details
@@ -29,6 +32,7 @@ try:
     from .scoring import compute_standings
     from .store import WrtcStore
 except ImportError:
+    from release import fingerprint
     import adjudication
     from sources import fetch_event_source
     from fetchers import parse_scores_csv, submission_details  # type: ignore[no-redef]
@@ -39,6 +43,9 @@ except ImportError:
     from store import WrtcStore  # type: ignore[no-redef]
 
 MAX_REQUEST_BYTES = 2 * 1024 * 1024
+
+
+API_REVISION = fingerprint()
 
 
 class WrtcService:
@@ -226,7 +233,7 @@ class WrtcService:
             self._refresh_lock.release()
 
 
-def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
+def make_handler(service: WrtcService, admin_token: str = "") -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
@@ -258,9 +265,10 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             self._send(status, json.dumps(payload, separators=(",", ":")).encode("utf-8"))
 
         def _can_edit(self) -> bool:
-            # Nginx sets this header on every public request, replacing any the visitor sent.
-            # Only someone on the server itself, or tunnelled to it, arrives without it.
-            return "X-Real-IP" not in self.headers
+            supplied = self.headers.get("Authorization", "")
+            return (bool(admin_token) and self.client_address[0] in ("127.0.0.1", "::1")
+                    and "X-Real-IP" not in self.headers and supplied.isascii()
+                    and hmac.compare_digest(supplied, "Bearer " + admin_token))
 
         def _read_body(self) -> bytes:
             length = int(self.headers.get("Content-Length", "0"))
@@ -284,7 +292,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
 
             try:
                 if path == "/api/wrtc2030/health":
-                    self._send_json(200, {"ok": True, "service": "wrtc2030"})
+                    self._send_json(200, {"ok": True, "service": "wrtc2030", "revision": API_REVISION})
                     return
 
                 if path == "/api/wrtc2030/rules":
@@ -349,10 +357,9 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             path = parsed.path.rstrip("/") or "/"
 
             try:
-                # Visitors may ask for a refresh, which only reads the published score lists.
-                if path != "/api/wrtc2030/refresh" and not self._can_edit():
-                    self._read_body()
-                    self._send_json(403, {"error": "Editing is only available on the server"})
+                if not self._can_edit():
+                    self.close_connection = True
+                    self._send_json(403, {"error": "Administrator access required"})
                     return
 
                 if path == "/api/wrtc2030/youth":
@@ -414,7 +421,7 @@ def make_handler(service: WrtcService) -> type[BaseHTTPRequestHandler]:
             path = parsed.path.rstrip("/") or "/"
             if not self._can_edit():
                 self.close_connection = True
-                self._send_json(403, {"error": "Editing is only available on the server"})
+                self._send_json(403, {"error": "Administrator access required"})
                 return
             match = re.fullmatch(r"/api/wrtc2030/youth/([A-Za-z0-9/%-]+)", path)
             if not match:
@@ -435,7 +442,9 @@ def main() -> None:
     args = parser.parse_args()
 
     service = WrtcService(args.db)
-    server = ThreadingHTTPServer((args.host, args.port), make_handler(service))
+    credentials = os.environ.get("CREDENTIALS_DIRECTORY")
+    token = (Path(credentials) / "admin-token").read_text().strip() if credentials else os.environ.get("WRTC_ADMIN_TOKEN", "")
+    server = ThreadingHTTPServer((args.host, args.port), make_handler(service, token))
     stop = threading.Event()
     worker = threading.Thread(target=service.auto_refresh, args=(stop,), daemon=True)
     worker.start()

@@ -53,14 +53,15 @@ class PerformanceTests(unittest.TestCase):
                 page("best", None, "ALL", False, number, size)
 
     def test_public_requests_cannot_edit(self):
-        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.service))
+        http = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(self.service, "test-token"))
         self.addCleanup(http.server_close)
         threading.Thread(target=http.serve_forever, daemon=True).start()
         self.addCleanup(http.shutdown)
         self.store.upsert_youth([{"callsign": "K1Y"}])
 
-        def send(method, path, body=None, public=True):
+        def send(method, path, body=None, public=True, token="test-token"):
             headers = {"X-Real-IP": "127.0.0.1"} if public else {}
+            headers["Authorization"] = "Bearer " + token
             url = f"http://127.0.0.1:{http.server_port}/api/wrtc2030{path}"
             try:
                 with urlopen(Request(url, body and json.dumps(body).encode(), headers, method=method)) as response:
@@ -80,9 +81,11 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(self.store.get_scores(), before)
         self.assertFalse(send("GET", "/status")[1]["can_edit"])
         with patch.object(self.service, "refresh_sources", return_value={"status": "done"}):
-            self.assertEqual(send("POST", "/refresh", {})[0], 200)
+            self.assertEqual(send("POST", "/refresh", {})[0], 403)
+            self.assertEqual(send("POST", "/refresh", {}, public=False, token="wrong")[0], 403)
+            self.assertEqual(send("POST", "/refresh", {}, public=False)[0], 200)
         with self.service._refresh_lock:
-            self.assertEqual(send("POST", "/refresh", {}), (409, {"status": "busy", "error": "A refresh is already running."}))
+            self.assertEqual(send("POST", "/refresh", {}, public=False), (409, {"status": "busy", "error": "A refresh is already running."}))
 
         self.assertTrue(send("GET", "/status", public=False)[1]["can_edit"])
         for edit in edits:

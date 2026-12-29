@@ -61,13 +61,18 @@ Run `python3 services/wrtc2030/server.py --db /tmp/wrtc-local.sqlite3` alongside
 
 `GET /api/wrtc2030/standings?page=1&pageSize=50` returns a page of operators and the fields `page`, `page_size`, `pages`, and `matching_operators`. Pages start at 1 and contain 50 operators by default, up to 100. Scores and ranks are calculated before filtering by area or youth status. The server keeps one ranking snapshot per process and invalidates it on score or roster writes through the service. Clients requesting gzip receive compressed responses of 1 KiB or more.
 
-The public site is read-only. Nginx marks every public request with `X-Real-IP`, and the service answers 403 to
-roster and score edits that carry it. To edit production, tunnel to the service and open the WRTC page from
-`npm run dev`, which then shows the editing forms:
+Public edits and on-demand refresh are blocked by Nginx. The loopback API also requires a bearer token.
+Scheduled refreshes continue independently. For administrative access use a trusted local checkout and an SSH tunnel.
 
 ```bash
 ssh -N -L 8787:127.0.0.1:8787 USER@VPS_IP
 ```
+
+Run `npm run dev` with the default local API target. Retrieve the administrator token privately from
+`/etc/n4ml-wrtc2030/admin-token` via SSH. Set the `wrtc-admin-token` session storage entry on the localhost
+Vite origin using the browser storage panel, reload the page, and remove the entry after editing.
+Never put the token in a URL or the client build. Local API development can use `WRTC_ADMIN_TOKEN`.
+Without credentials the service defaults to read-only.
 
 Standings accept `source=raw_3830` (claims), `raw_sponsor` (before checking), `final_sponsor`, `manual` or `best`.
 The daily sponsor check looks for raw lists until finals arrive. Automated sponsor lists replace earlier stages

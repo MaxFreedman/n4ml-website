@@ -24,6 +24,10 @@ install -m 0644 "$repo_root"/services/wrtc2030/data/* /usr/local/lib/n4ml-wrtc20
 install -d -m 0750 -o n4ml-wrtc2030 -g n4ml-wrtc2030 /var/lib/n4ml-wrtc2030
 install -m 0644 "$repo_root/deploy/n4ml-wrtc2030.service" /etc/systemd/system/n4ml-wrtc2030.service
 
+install -d -m 0700 /etc/n4ml-wrtc2030
+if [[ ! -s /etc/n4ml-wrtc2030/admin-token ]]; then
+  (umask 077; python3 -c 'import secrets; print(secrets.token_hex(32))' > /etc/n4ml-wrtc2030/admin-token)
+fi
 systemctl daemon-reload
 systemctl enable n4ml-wrtc2030
 systemctl restart n4ml-wrtc2030

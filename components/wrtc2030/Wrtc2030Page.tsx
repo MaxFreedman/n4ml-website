@@ -331,13 +331,13 @@ export default function Wrtc2030Page() {
           >
             Reload Data
           </button>
-          <button
+          {status?.can_edit && <button
             className="wrtc-btn wrtc-btn-primary"
             onClick={() => void triggerRefresh()}
             disabled={refreshing}
           >
             {refreshing ? "Pulling scores…" : "Pull 3830 & Sponsor Scores"}
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -708,7 +708,7 @@ export default function Wrtc2030Page() {
                       <th className="wrtc-right">Sponsor raw</th>
                       <th className="wrtc-right">Final</th>
                       <th className="wrtc-right">Manual</th>
-                      <th className="wrtc-right">Action</th>
+                      {status.can_edit && <th className="wrtc-right">Action</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -728,7 +728,7 @@ export default function Wrtc2030Page() {
                           <td className="wrtc-right wrtc-mono">{counts.raw_sponsor ?? 0}</td>
                           <td className="wrtc-right wrtc-mono">{counts.final_sponsor ?? 0}</td>
                           <td className="wrtc-right wrtc-mono">{counts.manual ?? 0}</td>
-                          <td className="wrtc-right">
+                          {status.can_edit && <td className="wrtc-right">
                             <button
                               className="wrtc-btn"
                               disabled={refreshing || ev.date > new Date().toISOString().slice(0, 10)}
@@ -736,7 +736,7 @@ export default function Wrtc2030Page() {
                             >
                               Pull
                             </button>
-                          </td>
+                          </td>}
                         </tr>
                       );
                     })}

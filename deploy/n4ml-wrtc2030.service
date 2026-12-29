@@ -7,6 +7,7 @@ Wants=network-online.target
 Type=simple
 User=n4ml-wrtc2030
 Group=n4ml-wrtc2030
+LoadCredential=admin-token:/etc/n4ml-wrtc2030/admin-token
 ExecStart=/usr/bin/python3 /usr/local/lib/n4ml-wrtc2030/server.py --host 127.0.0.1 --port 8787 --db /var/lib/n4ml-wrtc2030/wrtc2030.sqlite3
 Restart=on-failure
 RestartSec=5

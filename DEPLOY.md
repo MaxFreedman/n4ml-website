@@ -126,3 +126,14 @@ sudo journalctl --disk-usage
 ```
 
 To enforce the cap immediately, `sudo journalctl --rotate --vacuum-size=512M` permanently removes the oldest archived journals. Active files can take usage slightly over the limit.
+
+## WRTC release gate
+
+After changes to Python files or bundled data under services/wrtc2030, back up the installed service and SQLite
+databases, then install the reviewed revision on the VPS with `sudo bash deploy/setup-wrtc2030.sh` before activating
+the static release. The installer preserves a root-only administrator token and passes it through systemd credentials.
+Keep the existing TLS and ACME configuration when applying the Nginx header and method rules.
+
+CI compares the running service fingerprint to the checkout before and after static activation. It also checks
+public status, headers and POST rejection. If the gate fails, reconcile the API and proxy, then rerun deployment.
+The restricted static deployment key has no permission to install server code.
