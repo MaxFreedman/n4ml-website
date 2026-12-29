@@ -1,6 +1,64 @@
 import assert from "node:assert/strict";
 import { readFile, readdir, stat } from "node:fs/promises";
-import test from "node:test";
+import test, { after, before } from "node:test";
+import { createElement } from "react";
+import { renderToString } from "react-dom/server";
+import { createServer } from "vite";
+
+let vite;
+before(async () => {
+  vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: "custom", logLevel: "error" });
+});
+after(() => vite.close());
+
+const render = async (path, props, name = "default") => {
+  const page = await vite.ssrLoadModule(path);
+  // React marks where separate strings meet, which would split sentences.
+  return renderToString(createElement(page[name], props)).replaceAll("<!-- -->", "");
+};
+
+test("the home page renders its projects, whitepaper and links", async () => {
+  const html = await render("/app/page.tsx");
+  assert.match(html, /<h1[^>]*>Hi, I(&#x27;|')m <em>Max\.<\/em><\/h1>/);
+  assert.match(html, /<a class="n4-project-link" href="\/projects\/mb4x-radio-archive\/"[^>]*>Explore the archive/);
+  assert.match(html, /<a class="n4-project-link" href="\/projects\/wrtc2030\/"[^>]*>Open analyzer/);
+  assert.match(html, /<h3><a href="\/whitepapers\/wrtc-2030-forecast\/">Who will qualify for WRTC 2030\?<\/a><\/h3>/);
+  assert.match(html, /<a href="mailto:/);
+  assert.match(html, /3Y0K Bouvet Island expedition/);
+});
+
+test("the archive renders its loading state", async () => {
+  assert.match(await render("/components/radio-archive/ArchivePage.tsx"), /<main class="loading">.*Indexing 4,606 contacts/);
+});
+
+test("the WRTC page renders its sections before any data arrives", async () => {
+  const html = await render("/components/wrtc2030/Wrtc2030Page.tsx");
+  const tabs = [...html.matchAll(/<button class="wrtc-tab[^"]*">([^<]*)<\/button>/g)].map(([, label]) => label);
+  assert.deepEqual(tabs, ["Standings", "Simulator", "Youth Qualifiers (0)", "Sources &amp; Refresh"]);
+  assert.match(html, /Loading WRTC 2030 standings/);
+});
+
+test("the whitepaper renders its results from the study", async () => {
+  const [html, results] = await Promise.all([render("/components/whitepapers/ForecastPaper.tsx"),
+    readFile(new URL("../components/whitepapers/results.json", import.meta.url), "utf8").then(JSON.parse)]);
+  assert.match(html, /<h1[^>]*>Who will qualify for WRTC 2030\?/);
+  assert.match(html, /Print or save as PDF<\/button>/);
+  assert.ok((html.match(/<table/g) ?? []).length >= 7);
+  assert.ok(results.seasons.every((s) => html.includes(s.forecast.toLocaleString("en-US"))));
+});
+
+test("a contest changed by hand only aims for a team score when the category is a team", async () => {
+  const event = { id: "2027-wpx-cw", name: "CQ WW WPX CW 2027", date: "2027-05-29" };
+  const aim = async (category) => {
+    const html = await render("/components/wrtc2030/AdvicePanels.tsx", {
+      confidence: 80, edited: true, limits: { best: 10 }, advice: [{ event, category: "SO_LP", edge: { mean: 0 }, options: [] }],
+      plan: { [event.id]: { on: true, percent: 40, category, area: "NA1/W2" } },
+    }, "GamePlan");
+    return html.match(/<strong>([^<]*)<\/strong><small>score to aim for/)[1];
+  };
+  assert.equal(await aim("SO_HP"), "—");
+  assert.equal(await aim("M2"), "Team");
+});
 
 test("static export contains the personal home and MB4X project", async () => {
   const [home, archive, wrtc] = await Promise.all([

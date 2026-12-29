@@ -20,7 +20,7 @@ class InstallerTests(unittest.TestCase):
         self.work = Path(self.temp.name)
         self.root = self.work / 'server'
 
-    def bundle(self, commit='a' * 40, broken=False):
+    def bundle(self, commit='a' * 40, broken=False, extra=None):
         files = {'index.html': b'home', 'projects/mb4x-radio-archive/index.html': b'archive',
                  'projects/wrtc2030/index.html': b'wrtc2030', 'data/contacts.json': b'{}',
                  'data/manifest.json': b'{}', 'release.json': json.dumps({'commit': commit}).encode()}
@@ -35,6 +35,8 @@ class InstallerTests(unittest.TestCase):
                 member = tarfile.TarInfo(name)
                 member.size = len(content)
                 bundle.addfile(member, io.BytesIO(content))
+            if extra:
+                bundle.fileobj.write(extra.tobuf())
         return archive
 
     def run_cli(self, *args, success=True):
@@ -77,21 +79,25 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(list((self.root / 'releases').glob('.incoming-*')), [])
 
     def test_traversal_links_and_oversized_archives_are_rejected(self):
-        for kind in ('traversal', 'symlink', 'oversized'):
-            with self.subTest(kind=kind):
-                archive = self.work / f'{kind}.tar.gz'
-                with tarfile.open(archive, 'w:gz') as bundle:
-                    entry = tarfile.TarInfo('../escaped' if kind == 'traversal' else 'entry')
-                    if kind == 'symlink':
-                        entry.type = tarfile.SYMTYPE
-                        entry.linkname = '/etc/passwd'
-                    elif kind == 'oversized':
-                        entry.size = 1024 ** 3 + 1
-                        bundle.fileobj.write(entry.tobuf())
-                        continue
-                    bundle.addfile(entry)
-                self.run_cli('install', archive, success=False)
-                self.assertFalse((self.root / 'escaped').exists())
+        """Each archive is a complete release plus one bad entry, so only that entry's guard can reject it."""
+        outside = self.work / 'escaped'
+        for name, kind, size, reason in (
+            ('../escaped', tarfile.REGTYPE, 0, 'Unsafe archive path'),
+            (str(outside), tarfile.REGTYPE, 0, 'Unsafe archive path'),
+            ('entry', tarfile.SYMTYPE, 0, 'Links and special files'),
+            ('entry', tarfile.LNKTYPE, 0, 'Links and special files'),
+            # Only a header claiming 1 GiB. The files before it take the total past the limit.
+            ('entry', tarfile.REGTYPE, 1024 ** 3, 'exceeds the 1 GiB unpacked limit'),
+        ):
+            with self.subTest(name=name, kind=kind, size=size):
+                entry = tarfile.TarInfo(name)
+                entry.type, entry.size = kind, size
+                if kind != tarfile.REGTYPE:
+                    entry.linkname = '/etc'
+                result = self.run_cli('install', self.bundle(extra=entry), success=False)
+                self.assertIn(reason, result.stderr)
+                self.assertEqual(list((self.root / 'releases').iterdir()), [])
+                self.assertFalse(outside.exists())
                 self.assertFalse((self.root / 'current').exists())
 
     def test_lock_prevents_overlapping_installs(self):
