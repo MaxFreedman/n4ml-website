@@ -1,4 +1,4 @@
-import { type Advice, areaName, forecastTop, type Outlook, powerFactor } from "./advisor";
+import { type Advice, areaName, type Outlook, powerFactor } from "./advisor";
 import { compact, number, percentText } from "./format";
 import { areaValue, type Benchmarks, CATEGORIES, familyOf } from "./simEngine";
 
@@ -129,8 +129,6 @@ export default function MathNotes({ outlook, benchmarks, area, advice, doubt, as
 }
 
 function workedExample(outlook: Outlook, benchmarks: Benchmarks, area: string, advice: Advice) {
-  const best = forecastTop(outlook, area, advice.event, "SOA_HP");
-  if (!best) return null;
   const { weight, label } = CATEGORIES[advice.category];
   const factor = advice.category.endsWith("LP") ? powerFactor(outlook, area, advice.event) : 1;
   const value = areaValue(benchmarks, area, familyOf(advice.event.id));

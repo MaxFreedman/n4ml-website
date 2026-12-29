@@ -61,6 +61,14 @@ Run `python3 services/wrtc2030/server.py --db /tmp/wrtc-local.sqlite3` alongside
 
 `GET /api/wrtc2030/standings?page=1&pageSize=50` returns a page of operators and the fields `page`, `page_size`, `pages`, and `matching_operators`. Pages start at 1 and contain 50 operators by default, up to 100. Scores and ranks are calculated before filtering by area or youth status. The server keeps one ranking snapshot per process and invalidates it on score or roster writes through the service. Clients requesting gzip receive compressed responses of 1 KiB or more.
 
+The public site is read-only. Nginx marks every public request with `X-Real-IP`, and the service answers 403 to
+roster and score edits that carry it. To edit production, tunnel to the service and open the WRTC page from
+`npm run dev`, which then shows the editing forms:
+
+```bash
+ssh -N -L 8787:127.0.0.1:8787 USER@VPS_IP
+```
+
 Standings accept `source=raw_3830` (claims), `raw_sponsor` (before checking), `final_sponsor`, `manual` or `best`.
 The daily sponsor check looks for raw lists until finals arrive. Automated sponsor lists replace earlier stages
 for the entire event in Best available. Individual manual overrides take precedence over provisional scores.

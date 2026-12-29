@@ -3,15 +3,15 @@
 import json
 import re
 import sys
-import urllib.error
 import urllib.request
 
 
-def check(base, expected_commit):
+def check(base, expected_commit, host=None):
     base = base.rstrip("/")
 
     def request(path, headers=None):
-        return urllib.request.urlopen(urllib.request.Request(base + path, headers=headers or {}), timeout=20)
+        headers = {**({"Host": host} if host else {}), **(headers or {})}
+        return urllib.request.urlopen(urllib.request.Request(base + path, headers=headers), timeout=20)
 
     with request("/release.json") as response:
         receipt = json.loads(response.read(65536))
@@ -38,7 +38,7 @@ def check(base, expected_commit):
 
 if __name__ == "__main__":
     try:
-        check(sys.argv[1], sys.argv[2])
-    except (OSError, ValueError, KeyError, IndexError, urllib.error.URLError) as error:
+        check(*sys.argv[1:])
+    except (OSError, ValueError, KeyError, TypeError) as error:
         print(f"Live check failed: {error}", file=sys.stderr)
         sys.exit(1)

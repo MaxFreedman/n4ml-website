@@ -1,4 +1,4 @@
-"""WRTC 2030 normalization, standings, youth identification, and simulation."""
+"""WRTC 2030 normalization, standings, and youth identification."""
 
 from __future__ import annotations
 
@@ -40,21 +40,15 @@ def category_tier(row: dict[str, Any], event: dict[str, Any]) -> str:
 def weighting_factor_for(row: dict[str, Any], event: dict[str, Any], rules: dict[str, Any]) -> float:
     """Compute WRTC 2030 v1.01 Table 2 category weighting factor."""
     weights = rules["weights"]
-    cat = str(row.get("category") or "").upper()
-    power = str(row.get("power") or "HIGH").upper()
-    if row.get("is_multi_op"):
-        if "M/M" in cat or "MM" in cat or "MULTI-MULTI" in cat:
-            return float(weights.get("multi_multi", 0.75))
-        if "M/2" in cat or "M2" in cat or "MULTI-TWO" in cat:
-            if power == "LOW" and event.get("id", "").endswith("iaru-hf"):
-                return float(weights.get("multi_two_lp", 0.80))
-            return float(weights.get("multi_two", 0.85))
-        if power == "LOW":
-            return float(weights.get("multi_single_lp", 0.80))
-        return float(weights.get("multi_single_hp", weights.get("multi_op", 0.90)))
-    if power in ("LOW", "QRP"):
-        return float(weights.get("so_lp", 0.90))
-    return float(weights.get("so_hp", 1.00))
+    tier = category_tier(row, event)
+    low = str(row.get("power") or "HIGH").upper() == "LOW"
+    if tier == "MM":
+        return weights["multi_multi"]
+    if tier == "M2":
+        return weights["multi_two_lp" if low and event.get("id", "").endswith("iaru-hf") else "multi_two"]
+    if tier == "MS":
+        return weights["multi_single_lp" if low else "multi_single_hp"]
+    return weights["so_lp" if tier.endswith("LP") else "so_hp"]
 
 
 def event_max_points(event: dict[str, Any], call: str, qa: str, sub_area: str) -> float:
@@ -96,7 +90,7 @@ class EventScores:
             qa, sub_area = comparison_area(row, event, self.areas)
             tier = category_tier(row, event)
             self.entries.append({**row, "qa": qa, "sub_area": sub_area, "comparison_tier": tier})
-            score = max(float(row.get("raw_score") or 0), float(row.get("reference_score") or 0))
+            score = float(row.get("raw_score") or 0)
             # The blank Sub-Area holds the whole QA, for stations we can place only that far.
             for sub in {sub_area, ""}:
                 key = (row["event_id"], qa, sub, self.tiers[tier])
@@ -110,12 +104,10 @@ class EventScores:
 def select_best_events(
     entries: list[dict[str, Any]],
     max_events: int,
-    max_multi_op: int | None = None,
-    max_out_of_area: int | None = None,
+    max_multi_op: int,
+    max_out_of_area: int,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Pick the highest-scoring set of events within the multi-op and outside-QA caps."""
-    multi_cap = max_events if max_multi_op is None else max_multi_op
-    ooa_cap = max_events if max_out_of_area is None else max_out_of_area
     ordered = sorted((e for e in entries if not e.get("is_void")), key=lambda e: (-e["wrtc_points"], e["event_id"]))
     groups: dict[tuple[bool, bool], list[dict[str, Any]]] = defaultdict(list)
     for entry in ordered:
@@ -124,11 +116,11 @@ def select_best_events(
 
     # An entry can use up both caps at once, so taking the top scores in order is not always best.
     counted = ordered[:max_events]
-    if len(both) + len(multi) > multi_cap or len(both) + len(ooa) > ooa_cap:
+    if len(both) + len(multi) > max_multi_op or len(both) + len(ooa) > max_out_of_area:
         best = (-1.0, 0)
-        for b in range(min(len(both), multi_cap, ooa_cap, max_events) + 1):
-            for m in range(min(len(multi), multi_cap - b, max_events - b) + 1):
-                for o in range(min(len(ooa), ooa_cap - b, max_events - b - m) + 1):
+        for b in range(min(len(both), max_multi_op, max_out_of_area, max_events) + 1):
+            for m in range(min(len(multi), max_multi_op - b, max_events - b) + 1):
+                for o in range(min(len(ooa), max_out_of_area - b, max_events - b - m) + 1):
                     pick = both[:b] + multi[:m] + ooa[:o] + plain[:max_events - b - m - o]
                     value = (sum(e["wrtc_points"] for e in pick), len(pick))
                     if value > best:
@@ -138,7 +130,7 @@ def select_best_events(
     chosen = {id(e) for e in counted}
     lowest = min((e["wrtc_points"] for e in counted), default=0.0)
     full = len(counted) >= max_events
-    multi_full = sum(bool(e.get("is_multi_op")) for e in counted) >= multi_cap
+    multi_full = sum(bool(e.get("is_multi_op")) for e in counted) >= max_multi_op
     dropped = [{**e, "drop_reason": "multiple_entries"} for e in entries if e.get("is_void")]
     for entry in ordered:
         if id(entry) in chosen:
@@ -198,7 +190,7 @@ def limited_dxcc(op: str, home_qa: str) -> str | None:
 
 
 def build_youth_lookup(youth_roster: list[dict[str, Any]], rules: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    cutoff_birth_year = int(rules.get("youth_min_birth_year", 2005))
+    cutoff_birth_year = rules["youth_min_birth_year"]
     lookup: dict[str, dict[str, Any]] = {}
     for row in youth_roster:
         call = str(row["callsign"]).upper()
@@ -222,16 +214,12 @@ def compute_standings(
     scores: list[dict[str, Any]],
     rules: dict[str, Any],
     youth_roster: list[dict[str, Any]] | None = None,
-    qa_filter: str | None = None,
-    youth_only: bool = False,
-    home_overrides: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """Compute normalized event scores, standard QA standings, and youth qualifiers."""
     index = EventScores(scores, rules)
     events_by_id, areas_by_code = index.events, index.areas
     youth_lookup = build_youth_lookup(youth_roster or [], rules)
     homes = home_areas(index.entries, events_by_id, youth_lookup)
-    homes.update(home_overrides or {})
 
     op_youth_flag: set[str] = set()
     appearances: Counter[tuple[str, str]] = Counter()
@@ -279,13 +267,7 @@ def compute_standings(
                 "fetched_at": item.get("fetched_at", ""),
             })
 
-    std_max_events = int(rules.get("standard_best_n", 10))
-    std_max_multi = int(rules.get("standard_max_multi_op", 3))
-    std_max_ooa = int(rules.get("standard_max_out_of_area", 3))
-    youth_max_events = int(rules.get("youth_best_n", 6))
-    youth_max_multi = int(rules.get("youth_max_multi_op", 2))
-    youth_max_ooa = int(rules.get("youth_max_out_of_area", 4))
-    youth_slots = int(rules.get("youth_slots", 3))
+    youth_slots = rules["youth_slots"]
 
     # Build standard standings per QA
     operators: list[dict[str, Any]] = []
@@ -295,35 +277,21 @@ def compute_standings(
         hqa = homes[op]
         counted, dropped = select_best_events(
             op_entries,
-            max_events=std_max_events,
-            max_multi_op=std_max_multi,
-            max_out_of_area=std_max_ooa,
+            max_events=rules["standard_best_n"],
+            max_multi_op=rules["standard_max_multi_op"],
+            max_out_of_area=rules["standard_max_out_of_area"],
         )
         total = round(sum(e["wrtc_points"] for e in counted), 1)
         y_counted, y_dropped = select_best_events(
             op_entries,
-            max_events=youth_max_events,
-            max_multi_op=youth_max_multi,
-            max_out_of_area=youth_max_ooa,
+            max_events=rules["youth_best_n"],
+            max_multi_op=rules["youth_max_multi_op"],
+            max_out_of_area=rules["youth_max_out_of_area"],
         )
         y_total = round(sum(e["wrtc_points"] for e in y_counted), 1)
 
-        roster_entry = youth_lookup.get(op)
-        if roster_entry is not None:
-            is_youth = bool(roster_entry["is_youth"])
-            youth_reason = str(roster_entry["youth_reason"])
-            youth_name = roster_entry.get("name", "")
-            birth_year = roster_entry.get("birth_year")
-        elif op in op_youth_flag:
-            is_youth = True
-            youth_reason = "sponsor_or_3830_flag"
-            youth_name = ""
-            birth_year = None
-        else:
-            is_youth = False
-            youth_reason = ""
-            youth_name = ""
-            birth_year = None
+        flagged = {"is_youth": True, "youth_reason": "sponsor_or_3830_flag"} if op in op_youth_flag else {}
+        youth = youth_lookup.get(op, flagged)
 
         op_record = {
             "operator_call": op,
@@ -333,10 +301,10 @@ def compute_standings(
             "total_points": total,
             "youth_events_counted": len(y_counted),
             "youth_total_points": y_total,
-            "is_youth": is_youth,
-            "youth_reason": youth_reason,
-            "youth_name": youth_name,
-            "birth_year": birth_year,
+            "is_youth": youth.get("is_youth", False),
+            "youth_reason": youth.get("youth_reason", ""),
+            "youth_name": youth.get("name", ""),
+            "birth_year": youth.get("birth_year"),
             "standard_qualifier": False,
             "dxcc_limited": False,
             "youth_qualifier": False,
@@ -410,147 +378,14 @@ def compute_standings(
         op["youth_qualifier"] = idx <= youth_slots and op["youth_total_points"] > 0
         op["youth_gap_to_cutoff"] = round(op["youth_total_points"] - youth_cutoff, 1) if youth_cutoff is not None else 0.0
 
-    # Apply filters for returned operator list
-    filtered = operators
-    if qa_filter and qa_filter.upper() != "ALL":
-        target_qa = qa_filter.upper()
-        filtered = [o for o in filtered if o["home_qa"] == target_qa]
-    if youth_only:
-        filtered = [o for o in filtered if o["is_youth"]]
-        filtered.sort(key=lambda o: (-o["youth_total_points"], o["operator_call"]))
-    else:
-        filtered.sort(key=lambda o: (o["home_qa"], o["qa_rank"] or 9999, -o["total_points"]))
+    operators.sort(key=lambda o: (o["home_qa"], o["qa_rank"] or 9999, -o["total_points"]))
 
     return {
-        "operators": filtered,
+        "operators": operators,
         "qa_summaries": qa_summaries,
         "youth_qualifiers": [o for o in youth_candidates if o["youth_qualifier"]],
         "youth_candidates_count": len(youth_candidates),
         "youth_cutoff_points": youth_cutoff,
         "total_operators": len(operators),
         "total_scores": len(scores),
-    }
-
-
-def simulate_operator(
-    scores: list[dict[str, Any]],
-    rules: dict[str, Any],
-    youth_roster: list[dict[str, Any]],
-    operator_call: str,
-    home_qa: str | None = None,
-    projected_events: list[dict[str, Any]] | None = None,
-    baseline: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Run a what-if simulation for an operator with projected event points/scores."""
-    op_call = operator_call.strip().upper()
-    if not op_call:
-        raise ValueError("operator_call is required")
-    projected_events = projected_events or []
-
-    if baseline is None:
-        baseline = compute_standings(scores, rules, youth_roster)
-    base_op = next((o for o in baseline["operators"] if o["operator_call"] == op_call), None)
-    resolved_qa = str(home_qa or (base_op["home_qa"] if base_op else station_area(op_call)[0])).upper()
-
-    # Projections are measured against everyone else's scores.
-    others = EventScores([s for s in scores if operators_of(s) != [op_call]], rules)
-    projected: dict[str, dict[str, Any]] = {}
-    for proj in projected_events:
-        eid = str(proj.get("event_id", ""))
-        event = others.events.get(eid)
-        if not event:
-            continue
-        qa = str(proj.get("qa") or resolved_qa).upper()
-        is_multi = bool(proj.get("is_multi_op", False))
-        power = str(proj.get("power") or "HIGH").upper()
-        is_assisted = bool(proj.get("is_assisted", False))
-        row = {
-            "event_id": eid,
-            "source": "manual",
-            "callsign": op_call,
-            "operator_call": op_call,
-            "qa": qa,
-            "sub_area": str(proj.get("sub_area") or "").upper(),
-            "category": "M/S" if is_multi else f"SOAB{power[:2]}{'A' if is_assisted else 'U'}",
-            "is_multi_op": is_multi,
-            "is_assisted": is_assisted,
-            "power": power,
-            "raw_score": 0,
-            "youth_flag": bool(proj.get("youth_flag", False)),
-            "fetched_at": "simulation",
-        }
-        if not row["sub_area"] and base_op:
-            row["sub_area"] = next((e["sub_area"] for e in base_op["all_events"] if e["qa"] == qa), "")
-        if proj.get("raw_score") not in (None, ""):
-            row["raw_score"] = max(0, int(proj["raw_score"]))
-        else:
-            # With no scores posted yet, assume a leader so that 80% still earns 80%.
-            _, sub_area = comparison_area(row, event, others.areas)
-            leader = others.maximum(eid, qa, sub_area, category_tier(row, event)) or 1_000_000.0
-            percent = max(0.0, min(150.0, float(proj.get("percent_of_leader", 100.0))))
-            row["reference_score"] = leader
-            row["raw_score"] = round(leader * percent / 100)
-        projected[eid] = row
-
-    sim_scores = []
-    for row in scores:
-        if row["event_id"] in projected and op_call in operators_of(row):
-            remaining = [op for op in operators_of(row) if op != op_call]
-            if not remaining:
-                continue
-            row = {**row, "operator_call": " ".join(remaining)}
-        sim_scores.append(row)
-    sim_scores.extend(projected.values())
-
-    simulated = compute_standings(sim_scores, rules, youth_roster, home_overrides={op_call: resolved_qa})
-    sim_op = next((o for o in simulated["operators"] if o["operator_call"] == op_call), None)
-    qa_peers = [o for o in simulated["operators"] if o["home_qa"] == resolved_qa]
-    qa_peers.sort(key=lambda o: (o["qa_rank"] or 9999, -o["total_points"]))
-
-    # Build chronological cumulative progression timeline
-    timeline: list[dict[str, Any]] = []
-    running_entries: list[dict[str, Any]] = []
-    by_eid = {e["event_id"]: e for e in (sim_op["all_events"] if sim_op else []) if not e["is_void"]}
-    for event in rules["events"]:
-        eid = event["id"]
-        if eid in by_eid:
-            running_entries.append(by_eid[eid])
-        counted, _ = select_best_events(
-            running_entries,
-            max_events=int(rules.get("standard_best_n", 10)),
-            max_multi_op=int(rules.get("standard_max_multi_op", 3)),
-            max_out_of_area=int(rules.get("standard_max_out_of_area", 3)),
-        )
-        y_counted, _ = select_best_events(
-            running_entries,
-            max_events=int(rules.get("youth_best_n", 6)),
-            max_multi_op=int(rules.get("youth_max_multi_op", 2)),
-            max_out_of_area=int(rules.get("youth_max_out_of_area", 4)),
-        )
-        timeline.append({
-            "event_id": eid,
-            "event_name": event["name"],
-            "date": event["date"],
-            "event_points": by_eid[eid]["wrtc_points"] if eid in by_eid else None,
-            "cumulative_total": round(sum(e["wrtc_points"] for e in counted), 1),
-            "cumulative_youth_total": round(sum(e["wrtc_points"] for e in y_counted), 1),
-            "events_counted": len(counted),
-            "simulated": eid in projected,
-        })
-
-    base_total = base_op["total_points"] if base_op else 0.0
-    sim_total = sim_op["total_points"] if sim_op else 0.0
-    base_rank = base_op["qa_rank"] if base_op else None
-    sim_rank = sim_op["qa_rank"] if sim_op else None
-
-    return {
-        "operator_call": op_call,
-        "home_qa": resolved_qa,
-        "baseline": base_op,
-        "simulated": sim_op,
-        "delta_points": round(sim_total - base_total, 1),
-        "delta_rank": (base_rank - sim_rank) if (base_rank is not None and sim_rank is not None) else None,
-        "qa_peers": qa_peers[:15],
-        "timeline": timeline,
-        "youth_cutoff_points": simulated["youth_cutoff_points"],
     }

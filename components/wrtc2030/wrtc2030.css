@@ -1,29 +1,18 @@
 .wrtc-app {
-  --w-paper: #faf6eb;
-  --w-panel: #fffdf6;
-  --w-ink: #203d33;
-  --w-muted: #53635a;
   --w-line: #d4d1c5;
-  --w-navy: #183e32;
-  --w-accent: #ab4829;
-  --w-orange: #ed9265;
-  --w-teal: #26736a;
   --w-green: #2c7a52;
-  --w-amber: #a8741a;
   min-height: 100vh;
-  background: var(--w-paper);
-  color: var(--w-ink);
+  background: var(--paper);
+  color: var(--ink);
   font-family: var(--sans);
   line-height: 1.5;
 }
 
-.wrtc-app * { box-sizing: border-box; }
 .wrtc-app button, .wrtc-app input, .wrtc-app select, .wrtc-app textarea { font: inherit; }
 
 .wrtc-header {
-  background: var(--w-navy);
+  background: var(--navy);
   color: #fff;
-  border-bottom: 4px solid var(--w-orange);
   padding: 18px 3vw;
   display: flex;
   flex-wrap: wrap;
@@ -38,21 +27,10 @@
   gap: 14px;
 }
 
-.wrtc-mark {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-weight: 800;
-  font-size: 20px;
-  padding: 8px 12px;
-  border: 2px solid #789684;
-  border-radius: 9px;
-  letter-spacing: -0.04em;
-}
-
-.wrtc-mark span { color: var(--w-orange); }
+.wrtc-mark span { color: var(--orange); }
 
 .wrtc-return {
   display: inline-block;
-  font-size: 10px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: #c2d3c4;
@@ -63,8 +41,6 @@
 
 .wrtc-brand h1 {
   margin: 0;
-  font-size: 20px;
-  letter-spacing: -0.02em;
 }
 
 .wrtc-header-actions {
@@ -76,20 +52,17 @@
 
 .wrtc-btn {
   border: 1px solid var(--w-line);
-  background: var(--w-panel);
-  color: var(--w-ink);
+  background: var(--panel);
+  color: var(--ink);
   padding: 8px 13px;
-  border-radius: 9px;
-  font-size: 12px;
-  font-weight: 700;
   cursor: pointer;
 }
-.wrtc-btn:hover:not(:disabled) { border-color: var(--w-ink); }
+.wrtc-btn:hover:not(:disabled) { border-color: var(--ink); }
 .wrtc-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .wrtc-btn-primary {
   background: #ffbd90;
   border-color: transparent;
-  color: var(--w-ink);
+  color: var(--ink);
 }
 .wrtc-btn-primary:hover:not(:disabled) { background: #ffd5ac; }
 .wrtc-btn-ghost {
@@ -111,20 +84,15 @@
 .wrtc-tab {
   border: 0;
   background: transparent;
-  color: var(--w-muted);
+  color: var(--muted);
   padding: 13px 16px;
-  font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
   border-bottom: 3px solid transparent;
   cursor: pointer;
   white-space: nowrap;
 }
-.wrtc-tab:hover { color: var(--w-ink); }
+.wrtc-tab:hover { color: var(--ink); }
 .wrtc-tab.active {
-  color: var(--w-ink);
-  border-bottom-color: var(--w-orange);
+  color: var(--ink);
 }
 
 .wrtc-main {
@@ -136,7 +104,7 @@
 .wrtc-banner {
   background: #fff5ea;
   border: 1px solid #e6c6a4;
-  border-left: 4px solid var(--w-orange);
+  border-left: 4px solid var(--orange);
   padding: 12px 16px;
   border-radius: 9px;
   font-size: 13px;
@@ -162,32 +130,25 @@
 }
 
 .wrtc-kpi {
-  background: var(--w-panel);
-  border: 1px solid var(--w-line);
   border-radius: 16px;
-  padding: 14px 16px;
 }
 .wrtc-kpi small {
   display: block;
-  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--w-muted);
+  color: var(--muted);
   font-weight: 700;
 }
 .wrtc-kpi strong {
   display: block;
   margin-top: 4px;
-  font-size: 24px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 .wrtc-kpi span {
-  font-size: 11px;
-  color: var(--w-muted);
+  color: var(--muted);
 }
 
 .wrtc-card {
-  background: var(--w-panel);
+  background: var(--panel);
   border: 1px solid var(--w-line);
   border-radius: 16px;
   padding: 18px 20px;
@@ -196,12 +157,10 @@
 
 .wrtc-card h2 {
   margin: 0 0 4px;
-  font-size: 18px;
 }
 .wrtc-card .wrtc-sub {
   margin: 0 0 14px;
-  font-size: 13px;
-  color: var(--w-muted);
+  color: var(--muted);
 }
 
 .wrtc-controls {
@@ -218,7 +177,7 @@
   gap: 4px;
   font-size: 11px;
   font-weight: 700;
-  color: var(--w-muted);
+  color: var(--muted);
   text-transform: uppercase;
   letter-spacing: 0.04em;
 }
@@ -229,13 +188,12 @@
   border: 1px solid #bfbcb0;
   border-radius: 9px;
   background: #fff;
-  color: var(--w-ink);
+  color: var(--ink);
   padding: 7px 10px;
-  font-size: 13px;
   min-width: 120px;
 }
 
-.wrtc-textarea {
+.wrtc-app .wrtc-textarea {
   width: 100%;
   min-height: 110px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -249,7 +207,7 @@
   margin-top: 16px;
   text-transform: none !important;
   font-size: 13px !important;
-  color: var(--w-ink) !important;
+  color: var(--ink) !important;
 }
 
 .wrtc-table-wrap {
@@ -259,15 +217,13 @@
 .wrtc-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 13px;
 }
 
 .wrtc-table th {
   text-align: left;
-  font-size: 10px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--w-muted);
+  color: var(--muted);
   padding: 9px 10px;
   border-bottom: 2px solid var(--w-line);
   white-space: nowrap;
@@ -296,17 +252,9 @@
 .wrtc-badge-std { background: #d6efe2; color: #195638; }
 .wrtc-badge-youth { background: #d4ecf0; color: #0e5861; }
 .wrtc-badge-youth-cand { background: #f3ead0; color: #6e4e10; }
-.wrtc-badge-raw { background: #ebe7dc; color: #5b5e58; }
-.wrtc-badge-final { background: #dbe5f4; color: #1e4273; }
-.wrtc-badge-ooa { background: #fae2dc; color: #8c2d17; }
 
 .wrtc-pos { color: var(--w-green); font-weight: 700; }
-.wrtc-neg { color: var(--w-accent); font-weight: 700; }
-
-
-
-
-
+.wrtc-neg { color: var(--orange-dark); font-weight: 700; }
 
 .wrtc-split {
   display: grid;
@@ -320,23 +268,22 @@
   padding: 16px 3vw 28px;
   border-top: 1px solid var(--w-line);
   font-size: 11px;
-  color: var(--w-muted);
+  color: var(--muted);
   display: flex;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-
 .wrtc-app .wrtc-btn { font-size:14px; font-weight:600; border-radius:24px; }
 .wrtc-app .wrtc-tab { text-transform:none; font-weight:600; font-size:16px; letter-spacing:0; }
-.wrtc-tab.active { border-color:var(--w-accent); }
+.wrtc-tab.active { border-color:var(--orange-dark); }
 .wrtc-card h2,.wrtc-kpi strong { font:500 26px/1.2 var(--serif); letter-spacing:-.035em; }
 .wrtc-card .wrtc-sub,.wrtc-controls select,.wrtc-controls input { font-size:15px; }
 .wrtc-controls select,.wrtc-controls input:not([type=checkbox]) { max-width:100%; min-height:38px; }
 .wrtc-controls label,.wrtc-card,.wrtc-kpi { min-width:0; }
 .wrtc-controls label { max-width:100%; }
-.wrtc-controls input[type=checkbox] { min-width:auto; accent-color:var(--w-navy); }
+.wrtc-controls input[type=checkbox] { min-width:auto; accent-color:var(--navy); }
 .wrtc-kpi small,.wrtc-table th { font-size:11px; }
 .wrtc-kpi span { font-size:13px; }
 .wrtc-kpi { background:#e6ebdb; border:0; padding:19px 21px; }
@@ -353,7 +300,7 @@
   .wrtc-header-actions .wrtc-btn { font-size:13px; padding:8px 11px; }
   .wrtc-tabs { display:grid; grid-template-columns:1fr 1fr; gap:0; padding:6px; }
   .wrtc-app .wrtc-tab { padding:10px 4px; font-size:15px; border:0; border-radius:10px; }
-  .wrtc-tab.active { background:var(--w-panel); color:var(--w-accent); }
+  .wrtc-tab.active { background:var(--panel); color:var(--orange-dark); }
   .wrtc-controls label:not(.wrtc-checkbox) { width:100%; }
   .wrtc-card nav.wrtc-controls { font-size:13px; }
 }

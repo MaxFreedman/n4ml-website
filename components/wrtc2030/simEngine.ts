@@ -20,17 +20,16 @@ export type LiveResult = {
   raw?: number; low?: boolean; solo_best?: number;
 };
 export type Contender = {
-  call: string; home_qa: string; country: string; dxcc: string | null;
+  call: string; home_qa: string; dxcc: string | null;
   live: LiveResult[]; history: PastResult[];
   official_2026: { points: number; rank: number; entries: number; area: string } | null;
 };
 export type Forecast = {
-  race: string; race_name: string; call: string; station_area: string; slots: number; limits: Limits;
+  race: string; call: string; station_area: string; slots: number; limits: Limits;
   line_2026: number | null; editions: Record<string, number[]>;
   season: { family: string; year: number; date: string }[]; field: Contender[];
 };
 export type Benchmarks = {
-  maxima: Record<string, Record<string, Record<string, number>>>;
   values: Record<string, Record<string, number>>;
 };
 export type Category = "SO_HP" | "SOA_HP" | "SO_LP" | "SOA_LP" | "MS" | "MS_LP" | "M2" | "MM";
@@ -365,15 +364,6 @@ export function quantile(values: ArrayLike<number>, q: number): number {
   if (!values.length) return 0;
   const sorted = Float64Array.from(values).sort();
   return sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))];
-}
-
-/** Typical share of the top score in a contest, falling back to all contests, then to live scores. */
-export function usualPercent(me: Contender | undefined, family: string, benchmarks: Benchmarks): number | null {
-  if (!me) return null;
-  const mean = (list: number[]) => (list.length ? Math.round(clamp(list.reduce((a, b) => a + b, 0) / list.length * 100, 1, 100)) : null);
-  const past = me.history;
-  const live = me.live.map((r) => r.points / areaValue(benchmarks, me.home_qa, familyOf(r.event_id)));
-  return mean(past.filter((r) => r.family === family).map((r) => r.share)) ?? mean([...past.map((r) => r.share), ...live]);
 }
 
 /** Running legal totals event by event, for the race view. */

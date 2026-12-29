@@ -3,7 +3,7 @@
 //   node rivals.mjs        grade the shipped settings on 2021-2026, which tuning never sees
 import { availableParallelism } from "node:os";
 import { isMainThread, parentPort, Worker, workerData } from "node:worker_threads";
-import { Engine, limits, load, mean, save, seeded } from "./common.mjs";
+import { Engine, limits, load, mean, save } from "./common.mjs";
 
 const benchmarks = load("benchmarks");
 const windows = load("windows").filter((w) => w.line > 0);
@@ -67,16 +67,4 @@ if (!isMainThread && workerData.kind === "test") {
   }
   left.forEach((run, i) => console.log(`without ${off[i]}: ${text(summary(add(Object.values(run))))}`));
   save("graded", { first: before, ours: now, without: Object.fromEntries(left.map((run, i) => [off[i], run])) });
-  console.log(`last cycle's total, unchanged: miss ${Math.sqrt(mean(test.map((w) => (w.prevline - w.line) ** 2))).toFixed(0)}`);
-  // Cycles overlap within an area, so resample whole areas.
-  const next = seeded(1);
-  const gains = Array.from({ length: 4000 }, () => {
-    const picked = areas.map(() => areas[Math.floor(next() * areas.length)]);
-    const total = (name, key) => picked.reduce((sum, qa) => sum + scored[name][qa][key], 0);
-    return ["logLoss", "brier"].map((key) => 1 - total("this version", key) / total("first version", key));
-  });
-  ["log loss", "Brier score"].forEach((name, i) => {
-    const sorted = gains.map((g) => g[i]).sort((a, b) => a - b);
-    console.log(`${name} reduced ${(mean(sorted) * 100).toFixed(0)}%, 95% interval ${(sorted[100] * 100).toFixed(0)}% to ${(sorted[3900] * 100).toFixed(0)}%`);
-  });
 }

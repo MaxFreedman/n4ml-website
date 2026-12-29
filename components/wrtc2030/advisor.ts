@@ -1,7 +1,7 @@
 // Chooses contests and categories: forecasts each winning score, then finds where this operator earns most.
 import {
-  areaValue, CATEGORIES, clamp, familyOf, simulatePlan,
-  type Benchmarks, type Category, type Contender, type Edge, type Limits, type Plan, type SimEvent,
+  areaValue, CATEGORIES, clamp, familyOf, quantile, simulatePlan,
+  type Benchmarks, type Category, type Contender, type Edge, type Limits, type Plan, type PlanEntry, type SimEvent,
 } from "./simEngine.ts";
 
 type Region = "NA" | "EU" | "DX";
@@ -95,14 +95,6 @@ export function forecastTop(outlook: Outlook, area: string, event: Pick<SimEvent
   return { mean: Math.min(best, own === null ? usual : 0.7 * own + 0.3 * usual), sd };
 }
 
-function weightedQuantile(items: [value: number, weight: number][], q: number): number {
-  const sorted = [...items].sort((a, b) => a[0] - b[0]);
-  const total = sorted.reduce((sum, [, w]) => sum + w, 0);
-  let passed = 0;
-  for (const [value, weight] of sorted) if ((passed += weight) >= q * total) return value;
-  return sorted[sorted.length - 1][0];
-}
-
 export type Strength = { overall: number; sd: number; cw: number; ssb: number; results: number; lowRecord: number };
 
 /**
@@ -112,6 +104,8 @@ export type Strength = { overall: number; sd: number; cw: number; ssb: number; r
 export function strength(me: Contender | undefined, outlook: Outlook): Strength {
   const { model } = outlook;
   const log = (share: number) => clamp(Math.log(share), -7, 0.3);
+  // The regression saw team results without an upper cap.
+  const teamLog = (share: number) => Math.max(Math.log(share), -7);
   const newest = Math.max(0, ...Object.values(outlook.tops).flatMap((f) => Object.values(f).flatMap((years) => Object.keys(years).map(Number))));
   const solo: { value: number; recent: boolean; mode: string; low: boolean }[] = [];
   const team: number[] = [];
@@ -119,13 +113,13 @@ export function strength(me: Contender | undefined, outlook: Outlook): Strength 
   for (const r of me?.history ?? []) {
     if (!r.solo_best) continue;
     const which = mode(r.family);
-    if (r.multi) team.push(log(r.raw / r.solo_best));
+    if (r.multi) team.push(teamLog(r.raw / r.solo_best));
     else solo.push({ value: log(r.raw / r.solo_best / power(isLow(r.tier), which)), recent: r.year > newest - 2, mode: which, low: isLow(r.tier) });
   }
   for (const r of me?.live ?? []) {
     if (!r.raw || !r.solo_best) continue;
     const which = mode(familyOf(r.event_id));
-    if (r.multi) team.push(log(r.raw / r.solo_best));
+    if (r.multi) team.push(teamLog(r.raw / r.solo_best));
     else solo.push({ value: log(r.raw / r.solo_best / power(Boolean(r.low), which)), recent: true, mode: which, low: Boolean(r.low) });
   }
   const mean = (list: number[]) => list.reduce((a, b) => a + b, 0) / list.length;
@@ -289,6 +283,34 @@ export function advise(input: Input): { advice: Advice[]; plan: Plan } {
   return { advice, plan };
 }
 
+/** What someone changed by hand in one contest. Everything else keeps following the advice. */
+export type Edit = Partial<Omit<PlanEntry, "edge">>;
+
+const optionFor = (advice: Advice[], id: string, category: Category) =>
+  advice.find((a) => a.event.id === id)?.options.find((o) => o.category === category);
+
+/** Adds a change to the earlier ones. `now` is the entry on screen. */
+export function editEntry(advice: Advice[], home: string, id: string, now: PlanEntry, before: Edit | undefined, patch: Edit): Edit {
+  const next = { ...before, ...patch };
+  // A percentage is a share of one category's top score.
+  if (patch.percent !== undefined) return { ...next, category: now.category };
+  if (patch.category === undefined && patch.area === undefined) return next;
+  // Places and teams outside the forecast keep the percentage by hand.
+  const forecast = (patch.area ?? now.area) === home && optionFor(advice, id, patch.category ?? now.category);
+  return { ...next, percent: forecast ? undefined : now.percent };
+}
+
+export function applyEdits(advised: Plan, advice: Advice[], edits: Record<string, Edit>): Plan {
+  return Object.fromEntries(Object.entries(advised).map(([id, entry]) => {
+    const { percent, ...edit } = edits[id] ?? {};
+    const next = { ...entry, ...edit };
+    if (percent !== undefined) return [id, { ...next, percent, edge: undefined }];
+    if (next.category === entry.category) return [id, next];
+    const option = optionFor(advice, id, next.category);
+    return [id, { ...next, percent: option?.percent ?? entry.percent, edge: option?.edge }];
+  }));
+}
+
 export type Confidence = { percent: number; low: number; high: number };
 
 /** Middle of each fifth of a bell curve. */
@@ -301,7 +323,7 @@ const FIFTHS = [-1.28, -0.52, 0, 0.52, 1.28];
 export function confidence(input: Parameters<typeof simulatePlan>[0], trials = 500): Confidence {
   const { plan, doubt = 0, lowDoubt = 0, lowRecord = 0 } = input;
   const line = input.line.subarray(0, trials);
-  const odds: [number, number][] = [];
+  const odds: number[] = [];
   for (const a of doubt ? FIFTHS : [0]) for (const b of lowDoubt ? FIFTHS : [0]) {
     const shifted = Object.fromEntries(Object.entries(plan).map(([id, entry]) => {
       const shift = a * doubt + b * lowDoubt * ((isLow(entry.category) ? 1 : 0) - lowRecord);
@@ -309,9 +331,9 @@ export function confidence(input: Parameters<typeof simulatePlan>[0], trials = 5
         ? { ...entry, edge: { ...entry.edge, mean: entry.edge.mean + shift } }
         : { ...entry, percent: clamp(entry.percent * Math.exp(shift), 0, 100) }];
     }));
-    odds.push([simulatePlan({ ...input, plan: shifted, line, doubt: 0, lowDoubt: 0, withPath: false }).odds, 1]);
+    odds.push(simulatePlan({ ...input, plan: shifted, line, doubt: 0, lowDoubt: 0, withPath: false }).odds);
   }
-  const low = weightedQuantile(odds, 0.1), high = weightedQuantile(odds, 0.9);
+  const low = quantile(odds, 0.1), high = quantile(odds, 0.9);
   return { low, high, percent: Math.round(clamp(1 - (high - low), 0.05, 0.95) * 100) };
 }
 

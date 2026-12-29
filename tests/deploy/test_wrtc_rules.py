@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from services.wrtc2030 import fetchers, sources
 from services.wrtc2030.locations import STATE_AREA, US_NAMES, entity_for, official_2026, station_area
 from services.wrtc2030.rules import WRTC_2030_RULES as RULES
-from services.wrtc2030.scoring import compute_standings, select_best_events, simulate_operator
+from services.wrtc2030.scoring import compute_standings, select_best_events
 from services.wrtc2030.server import WrtcService
 
 
@@ -82,7 +82,9 @@ class LocationTests(unittest.TestCase):
             "P3X": ("AS2", ""), "TA2AA": ("AS2", ""), "BY1AA": ("AS3", ""), "9M2AA": ("AS3", ""),
             "9V1YC": ("AS3", ""), "9M6AA": ("OC1", ""), "ZM1A": ("OC2", ""), "VL4D": ("OC2", ""),
             "FP5AA": ("NA10", "EAST"), "KL7RA": ("NA10", "ALASKA"), "WP3A": ("NA11", ""), "KH6AQ": ("OC1", ""),
-            "4U1UN": ("NA1", "W2"), "VP9/K1XX": ("NA11", ""), "K1XX/VP9": ("NA11", ""), "ES5TV": ("EU1", "SOUTH"),
+            "4U1UN": ("NA1", "W2"), "VP9/K1XX": ("NA11", ""), "K1XX/VP9": ("NA11", ""), "M/K1XX": ("EU8", ""),
+            "M/DL1ABC/P": ("EU8", ""), "R/DL1ABC": ("EU7", ""), "DL1ABC/M": ("EU3", ""), "P/DL1ABC": ("EU3", ""),
+            "ES5TV": ("EU1", "SOUTH"),
         }.items()})
 
     def test_canada(self):
@@ -156,17 +158,6 @@ class SelectionTests(unittest.TestCase):
         counted, _ = select_best_events([entry("a", 100, True, True), entry("b", 99, True, False),
                                          entry("c", 99, False, True)], 2, 1, 1)
         self.assertEqual({e["event_id"] for e in counted}, {"b", "c"})
-
-    def test_simulated_percentage_of_a_future_leader(self):
-        def total(percent, **kw):
-            sim = simulate_operator(kw.pop("scores", []), RULES, [], "W1ABC", projected_events=[
-                dict(event_id="2027-cqww-cw", percent_of_leader=percent, **kw)])
-            self.assertEqual(sim["home_qa"], "NA1")
-            return sim["simulated"]["total_points"]
-        self.assertEqual(total(80), 800)
-        self.assertEqual(total(80, power="LOW"), 720)
-        self.assertEqual(total(130), 1000)
-        self.assertEqual(total(50, scores=[row("K1ZZ", 4000, event="2027-cqww-cw", qth="ME")]), 500)
 
 
 class PublishedExampleTests(unittest.TestCase):

@@ -8,7 +8,7 @@ import math
 
 import numpy as np
 
-from common import DATA, MODEL, MONTH, flux, mode, region, rows
+from common import DATA, MODEL, MONTH, flux, mode, region, rows, spread, upper
 
 KEEPS = {"cw": .69, "ssb": .62, "mixed": .58}  # World averages from low_power.py.
 ENOUGH = 8  # Solo results needed in the next two years to say what someone's strength was.
@@ -35,11 +35,6 @@ for f, y, o, c, q, s, t, m, r, sh, p, b in results:
     else:
         power = math.log(KEEPS[mode(f)]) if t.endswith("LP") else 0
         solo[o].append((y, max(-7, math.log(r) - usual[f, q, s, y] - power), f, max(-7, min(.3, math.log(r / b) - power))))
-
-
-def upper(v):
-    """Mean of the best two thirds."""
-    return float(np.mean(sorted(v, reverse=True)[:max(1, math.ceil(len(v) * 2 / 3))]))
 
 
 def features(past, teams, year):
@@ -74,10 +69,6 @@ def robust(A, y):
         e = y - A @ b
         w = np.minimum(1, 1.5 * 1.48 * np.median(abs(e)) / np.maximum(1e-6, abs(e)))
     return b
-
-
-def spread(z):
-    return float((np.quantile(z, .84) - np.quantile(z, .16)) / 2)
 
 
 P, coef, sd = np.zeros(len(Y)), [], []

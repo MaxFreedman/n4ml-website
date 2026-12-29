@@ -5,6 +5,8 @@ import sqlite3
 import sys
 from pathlib import Path
 
+import numpy as np
+
 HERE = Path(__file__).parent
 REPO = HERE.parents[1]
 DATA = HERE / "data"
@@ -29,6 +31,16 @@ def mode(family):
 def flux():
     """Monthly mean 10.7 cm flux, by 'YYYY-MM'."""
     return {r["time-tag"]: r["f10.7"] for r in json.loads((DATA / "flux.json").read_text())}
+
+
+def upper(v):
+    """Mean of the best two thirds."""
+    return float(np.mean(sorted(v, reverse=True)[:max(1, math.ceil(len(v) * 2 / 3))]))
+
+
+def spread(z):
+    """Half the width of the middle 68%, which is one standard deviation of a bell curve."""
+    return float((np.quantile(z, .84) - np.quantile(z, .16)) / 2)
 
 
 def database():

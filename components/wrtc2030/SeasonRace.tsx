@@ -32,8 +32,7 @@ export default function SeasonRace({ fieldInput, planInput, confidence }: {
   const last = steps.length - 1;
   const now = Math.min(step, last);
   const final = [...all].sort((a, b) => b.totals[last] - a.totals[last]);
-  const shown = new Set(final.slice(0, ROWS).map((r) => r.call));
-  if (forecast.call) shown.add(forecast.call);
+  const shown = new Set([...final.slice(0, ROWS).map((r) => r.call), forecast.call]);
   const order = [...all].filter((r) => r.totals[now] > 0).sort((a, b) => b.totals[now] - a.totals[now]);
   const rank = new Map(order.map((r, i) => [r.call, i + 1]));
   const visible = all.filter((r) => shown.has(r.call)).sort((a, b) => b.totals[now] - a.totals[now]);

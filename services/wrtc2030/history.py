@@ -3,22 +3,24 @@
 from __future__ import annotations
 
 import functools
+import http.client
 import json
 import logging
 import sqlite3
 import threading
+import urllib.error
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 if __package__:
-    from .locations import entity_for, official_2026, station_area
+    from .locations import official_2026, station_area
     from .scoring import EventScores, event_max_points, limited_dxcc, select_best_events, weighting_factor_for
     from .fetchers import polite_get
     from .sources import fetch_event_source
 else:
-    from locations import entity_for, official_2026, station_area
+    from locations import official_2026, station_area
     from scoring import EventScores, event_max_points, limited_dxcc, select_best_events, weighting_factor_for
     from fetchers import polite_get
     from sources import fetch_event_source
@@ -91,7 +93,8 @@ class History:
                     continue
                 seen = checked.get(eid)
                 # Results appear within a year or so; an older edition we could not read never will.
-                if seen and (seen["entries"] or now.year - year > 1
+                # No entry count means the download failed, which says nothing about the edition.
+                if seen and (seen["entries"] or (seen["entries"] is not None and now.year - year > 1)
                              or now - datetime.fromisoformat(seen["checked"]) < timedelta(days=1)):
                     continue
                 due.append((family, year))
@@ -102,12 +105,18 @@ class History:
         added = 0
         for family, year in self.missing(now or datetime.now(timezone.utc)):
             if stop.is_set():
-                return added
+                break
             event = {**self.families[family], "id": f"{year}-{family}"}
             try:
                 rows = fetch_event_source(event, "final_sponsor")[0]
-            except Exception:  # noqa: BLE001 - one sponsor being down must not stop the rest
+            except Exception as error:  # noqa: BLE001 - one sponsor being down must not stop the rest
                 logging.exception("Could not load %s", event["id"])
+                absent = isinstance(error, urllib.error.HTTPError) and error.code in (404, 410)
+                if isinstance(error, (OSError, http.client.HTTPException)) and not absent:
+                    with self._lock, self._db:
+                        self._db.execute("INSERT OR REPLACE INTO editions VALUES (?,?,?,NULL,?)",
+                                         (event["id"], family, year, datetime.now(timezone.utc).isoformat()))
+                    continue
                 rows = []
             self.add_edition(family, year, rows)
             added += bool(rows)
@@ -252,18 +261,9 @@ class History:
     # --- Serving ---------------------------------------------------------------------
 
     def benchmarks(self) -> dict[str, Any]:
-        """Average Maximum Event Score over the latest two editions, and contest values, by area."""
-        season = {(e["family"], e["year"]) for e in self.season()}
-        scores: dict[str, dict[str, dict[str, list[int]]]] = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
-        for r in self._all("SELECT * FROM maxima"):
-            if (r["family"], r["year"]) in season:
-                for tier, best in json.loads(r["scores"]).items():
-                    if best:
-                        scores[r["area"]][r["family"]][tier].append(best)
+        """Contest values by area."""
         areas = [f"{a['code']}/{sub}" for a in self.rules["qualification_areas"] for sub in a["sub_areas"] or [""]]
         return {
-            "maxima": {area: {f: {t: round(sum(v) / len(v)) for t, v in tiers.items()} for f, tiers in fams.items()}
-                       for area, fams in scores.items()},
             "values": {area: {f: event_max_points(e, "", *area.split("/")) for f, e in self.families.items()}
                        for area in areas},
         }
@@ -308,24 +308,26 @@ class History:
             key = (e["event_id"], e["qa"], e["sub_area"])
             solo_live[key] = max(solo_live[key], e["raw_score"])
         people = {r["op"]: r for r in self._all(f"SELECT * FROM people WHERE op IN ({marks})", tuple(names))}
+        def tier(r):
+            # Results keep one tier for both powers of multi-single. Low power earned 0.8 of the contest value, not 0.9.
+            value = event_max_points(self.families[r["family"]], r["callsign"], r["qa"], r["sub_area"])
+            return "MS_LP" if r["tier"] == "MS" and r["points"] < 0.85 * value * r["share"] else r["tier"]
         field = []
         for op in names:
             person, now, official = people.get(op), live_ops.get(op), official_2026().get(op)
             op_home = now["home_qa"] if now else person["home_qa"] if person else home if op == call else area
             if op == call and not youth_race:
                 op_home = area
-            entity = entity_for(op)
             field.append({
                 "call": op,
                 "home_qa": op_home,
                 "dxcc": None if youth_race else limited_dxcc(op, op_home),
-                "country": entity.dxcc if entity else "",
                 "live": [{"event_id": e["event_id"], "callsign": e["callsign"], "points": e["wrtc_points"],
                           "multi": e["is_multi_op"], "away": e["qa"] != op_home,
                           **({"raw": e["raw_score"], "low": e["power"] != "HIGH",
                               "solo_best": solo_live[(e["event_id"], e["qa"], e["sub_area"])]} if op == call else {})}
                          for e in (now["all_events"] if now else []) if not e["is_void"]],
-                "history": [{"family": r["family"], "year": r["year"], "callsign": r["callsign"], "tier": r["tier"],
+                "history": [{"family": r["family"], "year": r["year"], "callsign": r["callsign"], "tier": tier(r),
                              "points": r["points"], "share": r["share"], "raw": r["raw_score"],
                              "multi": bool(r["is_multi_op"]), "away": r["qa"] != op_home,
                              **({"solo_best": best.get((f"{r['qa']}/{r['sub_area']}", r["family"], r["year"]), 0)}
@@ -348,7 +350,6 @@ class History:
             editions[r["family"]].append(r["year"])
         return {
             "race": "YOUTH" if youth_race else area,
-            "race_name": "Youth Team Leader, worldwide" if youth_race else areas[area]["name"],
             "call": call,
             "station_area": f"{area}/{sub_area}",
             "slots": slots,

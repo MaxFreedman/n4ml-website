@@ -5,21 +5,13 @@ import math
 
 import numpy as np
 
-from common import DATA, MODEL, mode, region, rows
+from common import DATA, MODEL, mode, region, rows, spread, upper
 
 results = collections.defaultdict(list)
 for f, y, o, c, q, s, t, m, r, sh, p, b in rows():
     if not m:
         low = t.endswith("LP")
         results[o].append((y, max(-7, min(.3, math.log(r / b) - (math.log(MODEL["power"][region(q)][mode(f)]) if low else 0))), low))
-
-
-def upper(v):
-    return float(np.mean(sorted(v, reverse=True)[:max(1, math.ceil(len(v) * 2 / 3))]))
-
-
-def spread(z):
-    return (np.quantile(z, .84) - np.quantile(z, .16)) / 2
 
 
 groups = collections.defaultdict(list)

@@ -8,10 +8,7 @@ type WrtcEvent = {
   name: string;
   short_name?: string;
   date: string;
-  max_points: number;
   source_3830_url?: string;
-  source_sponsor_url?: string;
-  score_counts?: Record<string, number>;
 };
 
 type QualificationArea = {
@@ -21,11 +18,8 @@ type QualificationArea = {
 };
 
 type Rules = {
-  title: string;
   cycle: string;
   standard_best_n: number;
-  standard_max_multi_op: number;
-  standard_max_out_of_area: number;
   youth_best_n: number;
   youth_max_out_of_area: number;
   youth_slots: number;
@@ -41,14 +35,10 @@ type EventScore = {
   callsign: string;
   qa: string;
   source: string;
-  category: string;
   raw_score: number;
   stages?: Record<string, number>;
   source_url: string;
   wrtc_points: number;
-  weighting_factor: number;
-  is_multi_op: boolean;
-  is_out_of_area: boolean;
   is_void: boolean;
 };
 
@@ -58,47 +48,27 @@ type OperatorStanding = {
   events_entered: number;
   events_counted: number;
   total_points: number;
-  youth_events_counted: number;
   youth_total_points: number;
   is_youth: boolean;
   youth_reason: string;
-  youth_name: string;
-  birth_year: number | null;
   standard_qualifier: boolean;
   dxcc_limited: boolean;
   youth_qualifier: boolean;
   youth_rank?: number;
-  youth_gap_to_cutoff?: number;
   qa_rank: number | null;
-  qa_slots: number;
   gap_to_cutoff: number | null;
-  counted_events: EventScore[];
   all_events: EventScore[];
-};
-
-type QaSummary = {
-  code: string;
-  name: string;
-  slots: number;
-  operator_count: number;
-  cutoff_points: number | null;
-  leader_call: string | null;
-  leader_points: number | null;
 };
 
 type StandingsResponse = {
   page: number;
   pages: number;
-  page_size: number;
   matching_operators: number;
   operators: OperatorStanding[];
-  qa_summaries: QaSummary[];
   youth_qualifiers: OperatorStanding[];
-  youth_candidates_count: number;
   youth_cutoff_points: number | null;
   total_operators: number;
   total_scores: number;
-  source_mode: string;
 };
 
 type YouthEntry = {
@@ -109,7 +79,6 @@ type YouthEntry = {
   eligible: number;
   source: string;
   notes: string;
-  updated_at?: string;
 };
 
 type FetchRun = {
@@ -118,16 +87,14 @@ type FetchRun = {
   source: string;
   status: string;
   records_count: number;
-  url: string;
   message: string;
   fetched_at: string;
 };
 
 type StatusResponse = {
-  refresh_running: boolean;
+  can_edit: boolean;
   score_counts: Record<string, Record<string, number>>;
   recent_runs: FetchRun[];
-  youth_count: number;
 };
 
 type Tab = "standings" | "simulator" | "youth" | "sources";
@@ -196,7 +163,7 @@ export default function Wrtc2030Page() {
     const controller = new AbortController();
     const params = new URLSearchParams({
       qa: globalYouth ? "ALL" : qaFilter,
-      source: sourceFilter,
+      source: globalYouth ? "best" : sourceFilter,
       youthOnly: globalYouth || youthOnly ? "1" : "0",
       page: String(page),
       pageSize: "50",
@@ -235,22 +202,18 @@ export default function Wrtc2030Page() {
     return map;
   }, [rules]);
 
-  const triggerRefresh = async (eventId?: string, source: "both" | "raw_3830" | "raw_sponsor" | "final_sponsor" = "both") => {
+  const triggerRefresh = async (eventId?: string) => {
     setRefreshing(true);
     setNotice(null);
     setError(null);
     try {
-      const res = await apiJson<{ status: string; results?: Array<{ status: string; count: number; event_id: string; source: string; message: string }> }>("/refresh", {
+      const res = await apiJson<{ results: Array<{ status: string; count: number; event_id: string; source: string; message: string }> }>("/refresh", {
         method: "POST",
-        body: JSON.stringify({ event_id: eventId || undefined, source }),
+        body: JSON.stringify({ event_id: eventId }),
       });
-      if (res.status === "busy") {
-        setNotice("A refresh is already running.");
-        return;
-      }
-      const okCount = res.results?.filter((r) => r.status === "ok").length ?? 0;
-      const errCount = res.results?.filter((r) => r.status === "error").length ?? 0;
-      const rowsTotal = res.results?.reduce((acc, r) => acc + r.count, 0) ?? 0;
+      const okCount = res.results.filter((r) => r.status === "ok").length;
+      const errCount = res.results.filter((r) => r.status === "error").length;
+      const rowsTotal = res.results.reduce((acc, r) => acc + r.count, 0);
       setNotice(`Refresh finished: ${okCount} succeeded (${rowsTotal} rows), ${errCount} errors.`);
       setRevision((v) => v + 1);
       setStatus(await apiJson<StatusResponse>("/status"));
@@ -283,6 +246,8 @@ export default function Wrtc2030Page() {
       setYouthCall("");
       setYouthName("");
       setYouthBirthYear("");
+      setYouthHomeQa("");
+      setYouthEligible(true);
       setYouthNotes("");
       setNotice("Youth roster updated.");
       setRevision((v) => v + 1);
@@ -368,7 +333,7 @@ export default function Wrtc2030Page() {
           </button>
           <button
             className="wrtc-btn wrtc-btn-primary"
-            onClick={() => void triggerRefresh(undefined, "both")}
+            onClick={() => void triggerRefresh()}
             disabled={refreshing}
           >
             {refreshing ? "Pulling scores…" : "Pull 3830 & Sponsor Scores"}
@@ -514,7 +479,7 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-mono">
                           <strong>{op.operator_call}</strong>
                           {op.all_events.filter((e) => e.source === "raw_sponsor" || e.source === "final_sponsor").map((e) => (
-                            <details key={e.event_id}>
+                            <details key={`${e.event_id} ${e.callsign}`}>
                               <summary>{eventsById.get(e.event_id)?.short_name} · {e.source === "raw_sponsor" ? "Raw" : "Final"} · {e.raw_score.toLocaleString()}{e.is_void && " (void)"}</summary>
                               <div>{e.callsign} · {e.wrtc_points.toFixed(1)} WRTC points</div>
                               {Object.entries({ raw_3830: "Claimed", raw_sponsor: "Raw", final_sponsor: "Final" }).map(([key, label]) => (
@@ -524,7 +489,7 @@ export default function Wrtc2030Page() {
                           ))}
                           {op.all_events.filter((entry) => entry.source === "raw_3830" &&
                             entry.source_url?.startsWith("https://www.3830scores.com/showrumor.php?")).map((entry) => (
-                            <div key={entry.event_id}>
+                            <div key={`${entry.event_id} ${entry.callsign}`}>
                               <a href={entry.source_url} target="_blank" rel="noreferrer" title={entry.event_name}>
                                 {entry.callsign} · {entry.raw_score.toLocaleString()}
                               </a>
@@ -608,7 +573,6 @@ export default function Wrtc2030Page() {
                   <tbody>
                     {standings.operators
                       .filter((o) => o.is_youth)
-                      .sort((a, b) => (a.youth_rank ?? 999) - (b.youth_rank ?? 999) || b.youth_total_points - a.youth_total_points)
                       .map((op) => (
                         <tr key={op.operator_call}>
                           <td className="wrtc-mono">{op.standard_qualifier ? "Std" : `#${op.youth_rank ?? "—"}`}</td>
@@ -636,9 +600,10 @@ export default function Wrtc2030Page() {
             <div className="wrtc-card">
               <h2>Curated Youth Roster</h2>
               <p className="wrtc-sub">
-                Add or override callsigns (birth year ≥ {rules.youth_min_birth_year}). Sponsor/3830 youth flags are matched automatically when present.
+                {status?.can_edit && `Add or override callsigns (birth year ≥ ${rules.youth_min_birth_year}). `}
+                Sponsor/3830 youth flags are matched automatically when present.
               </p>
-              <form className="wrtc-controls" onSubmit={(e) => void saveYouthEntry(e)}>
+              {status?.can_edit && <form className="wrtc-controls" onSubmit={(e) => void saveYouthEntry(e)}>
                 <label>
                   Callsign
                   <input value={youthCall} onChange={(e) => setYouthCall(e.target.value.toUpperCase())} placeholder="K1ABC" required />
@@ -671,7 +636,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn wrtc-btn-primary" type="submit" style={{ marginTop: 16 }}>
                   Save Callsign
                 </button>
-              </form>
+              </form>}
 
               <div className="wrtc-controls">
                 <a className="wrtc-btn" href={`${API_BASE}/youth/export?format=json`}>Export JSON</a>
@@ -687,7 +652,7 @@ export default function Wrtc2030Page() {
                       <th>QA</th>
                       <th>Source</th>
                       <th>Eligible</th>
-                      <th />
+                      {status?.can_edit && <th />}
                     </tr>
                   </thead>
                   <tbody>
@@ -698,17 +663,17 @@ export default function Wrtc2030Page() {
                         <td className="wrtc-mono">{y.home_qa || "Auto"}</td>
                         <td>{y.source}</td>
                         <td>{y.eligible ? "Yes" : "Excluded"}</td>
-                        <td className="wrtc-right">
+                        {status?.can_edit && <td className="wrtc-right">
                           <button className="wrtc-btn" onClick={() => void deleteYouthEntry(y.callsign)}>Remove</button>
-                        </td>
+                        </td>}
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
 
-              <div style={{ marginTop: 16 }}>
-                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--w-muted)", marginBottom: 6 }}>
+              {status?.can_edit && <div style={{ marginTop: 16 }}>
+                <label htmlFor="wrtc-youth-import" style={{ display: "block", fontSize: 11, fontWeight: 700, textTransform: "uppercase", color: "var(--muted)", marginBottom: 6 }}>
                   Bulk Import Youth Roster (CSV or JSON)
                 </label>
                 <textarea
@@ -721,7 +686,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn" style={{ marginTop: 8 }} onClick={() => void importYouthBulk()}>
                   Import Roster
                 </button>
-              </div>
+              </div>}
             </div>
           </div>
         )}
@@ -754,7 +719,7 @@ export default function Wrtc2030Page() {
                           <td className="wrtc-mono">{ev.date}</td>
                           <td>
                             <strong>{ev.name}</strong>
-                            <div style={{ fontSize: 11, color: "var(--w-muted)" }}>
+                            <div style={{ fontSize: 11, color: "var(--muted)" }}>
                               {ev.source_3830_url || counts.raw_3830 ? "3830 linked" : "3830 auto-discovery"} ·{" "}
                               {counts.final_sponsor ? "Final results imported" : counts.raw_sponsor ? "Awaiting log checking" : "Awaiting sponsor results"}
                             </div>
@@ -767,7 +732,7 @@ export default function Wrtc2030Page() {
                             <button
                               className="wrtc-btn"
                               disabled={refreshing || ev.date > new Date().toISOString().slice(0, 10)}
-                              onClick={() => void triggerRefresh(ev.id, "both")}
+                              onClick={() => void triggerRefresh(ev.id)}
                             >
                               Pull
                             </button>
@@ -781,7 +746,7 @@ export default function Wrtc2030Page() {
             </div>
 
             <div className="wrtc-split">
-              <div className="wrtc-card">
+              {status.can_edit && <div className="wrtc-card">
                 <h2>Manual Score Import (Fallback)</h2>
                 <p className="wrtc-sub">Paste CSV or JSON rows for any event if a sponsor blocks automated fetching or posts offline results.</p>
                 <div className="wrtc-controls">
@@ -812,7 +777,7 @@ export default function Wrtc2030Page() {
                 <button className="wrtc-btn wrtc-btn-primary" style={{ marginTop: 8 }} onClick={() => void importScoresBulk()}>
                   Import Scores
                 </button>
-              </div>
+              </div>}
 
               <div className="wrtc-card">
                 <h2>Recent Fetch Runs</h2>

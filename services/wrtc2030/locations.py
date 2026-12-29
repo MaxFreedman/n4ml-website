@@ -60,7 +60,9 @@ def _longest_prefix(text: str) -> Entity | None:
 
 def _operating_prefix(call: str) -> str:
     """Reduce a portable call to the part that says where it is: VP9/K1XX -> VP9, JA8RWU/1 -> JA1RWU."""
-    parts = [p for p in call.split("/") if p not in {"P", "M", "A", "QRP", "R", "LH", "J"}]
+    # In front, M and R are the prefixes of England and Russia.
+    parts = [p for i, p in enumerate(call.split("/"))
+             if p not in {"P", "M", "A", "QRP", "R", "LH", "J"} or (i == 0 and _longest_prefix(p))]
     if len(parts) < 2:
         return parts[0] if parts else call
     if parts[-1].isdigit() and len(parts[-1]) == 1:
@@ -281,8 +283,6 @@ def _canada_area(call: str, qth: str) -> tuple[str, str]:
     prefix, digit = match.groups() if match else ("", "")
     if prefix in {"VY", "CI", "CZ", "VF", "XK", "XO"}:  # Yukon, PEI, Nunavut
         return "NA10", "WEST" if digit == "1" else "EAST"
-    if prefix in {"VO", "CH"}:
-        return "NA10", "EAST"
     return "NA10", "WEST" if digit in "45678" and digit else "EAST"
 
 

@@ -52,8 +52,6 @@ with tempfile.TemporaryDirectory() as temporary:
                 assert response.status == 200
                 assert 'text/html' in response.headers['Content-Type']
                 assert response.headers['Cache-Control'] == 'no-cache'
-        with get('/release.json') as response:
-            assert json.load(response)['commit']
         asset = next((root / 'current/assets').glob('*.js')).name
         with get('/assets/' + asset, {'Accept-Encoding': 'gzip'}) as response:
             assert response.headers['Content-Encoding'] == 'gzip'

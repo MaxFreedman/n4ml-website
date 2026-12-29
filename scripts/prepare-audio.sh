@@ -5,6 +5,9 @@ project_dir="${0:A:h:h}"
 download_dir="${1:-$HOME/Downloads}"
 output_dir="$project_dir/public/audio"
 mkdir -p "$output_dir"
+partial="$output_dir/.partial.mp3"
+trap 'rm -f "$partial"' EXIT
+trap 'exit 130' INT TERM
 
 zips=(001 005 003 002 006 007 004 003)
 
@@ -26,7 +29,8 @@ for index in {1..8}; do
   fi
 
   echo "[$index/8] Compressing $entry"
-  unzip -p "$archive" "$entry" | lame --silent -h --resample 22.05 -b 48 -m s - "$output"
+  unzip -p "$archive" "$entry" | lame --silent -h --resample 22.05 -b 48 -m s - "$partial"
+  mv "$partial" "$output"
 done
 
 echo "Audio preparation complete."

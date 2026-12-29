@@ -2,7 +2,7 @@
 import collections
 import json
 
-from common import DATA, RULES, rows
+from common import DATA, MONTH, RULES, rows
 from services.wrtc2030.scoring import limited_dxcc, select_best_events
 
 areas = {a["code"]: a["slots"] for a in RULES["qualification_areas"]}
@@ -43,7 +43,7 @@ for year in range(2014, 2025):
             if country:
                 used[country] += 1
         windows.append({
-            "Y": year, "qa": q, "slots": areas[q], "events": [{"id": f"{y}-{f}", "name": f, "date": f"{y}-06-01"} for f, y in events],
+            "Y": year, "qa": q, "slots": areas[q], "events": [{"id": f"{y}-{f}", "name": f, "date": f"{y}-{MONTH[f]}-01"} for f, y in events],
             "editions": {f: [y for y in sorted(editions[f]) if year - 3 <= y <= year] for f in editions},
             "line": winners[-1][1] if len(winners) == areas[q] else 0, "winners": [o for o, _ in winners],
             "prevline": l[areas[q] - 1][1] if len(l) >= areas[q] else 0,

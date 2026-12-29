@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 ROOT = Path("/srv/n4ml")
+NGINX_SITE = Path("/etc/nginx/sites-available/n4ml")
 MAX_UPLOAD = 1024 ** 3
 
 
@@ -25,6 +26,8 @@ def main():
     if not match:
         raise ValueError("This key only permits deploy and status; shell access is disabled")
     commit, expected_hash = match.groups()
+    # Certbot's port 80 block only redirects requests that name the site's own host.
+    host = re.search(r"^\s*server_name\s+([^\s;]+)", NGINX_SITE.read_text(), re.M)[1]
     with (ROOT / ".receive.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if shutil.disk_usage(ROOT).free < 2 * MAX_UPLOAD + 256 * 1024 ** 2:
@@ -48,7 +51,7 @@ def main():
             previous = ROOT / "current/release.json"
             previous_commit = json.loads(previous.read_text())["commit"] if previous.is_file() else None
             subprocess.run(["/usr/local/sbin/n4ml-site", "install", str(archive), "--commit", commit], check=True)
-            result = subprocess.run(["/usr/local/libexec/n4ml-check-live", "http://127.0.0.1", commit])
+            result = subprocess.run(["/usr/local/libexec/n4ml-check-live", "http://127.0.0.1", commit, host])
             if result.returncode:
                 if previous_commit:
                     subprocess.run(["/usr/local/sbin/n4ml-site", "rollback"], check=True)

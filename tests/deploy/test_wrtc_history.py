@@ -1,11 +1,13 @@
 """Past results behind the simulator: storage, seasons, rankings, and the forecast payload."""
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from http.client import IncompleteRead
 from pathlib import Path
 import sys
 import tempfile
 import threading
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -42,7 +44,15 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual([c["call"] for c in forecast["field"][:1]], ["DL1QQQ"])
         self.assertEqual(self.contender(forecast, "DL2QQQ")["history"][0]["points"], 500)
         self.assertEqual(self.contender(forecast, "DL3QQQ")["history"][0]["points"], 900)
-        self.assertEqual(self.history.benchmarks()["maxima"]["EU3/"]["cqww-cw"]["SO_HP"], 100)
+
+    def test_past_multi_single_results_keep_their_power(self):
+        for family in ("cqww-cw", "arrl-cw"):  # The 900-point ARRL value makes 0.8 look like 0.9 of 800.
+            self.add(family, 2025, [result("K1AAA", 100, "MA", "MULTI-SINGLE LOW", ops="W1QQQ"),
+                                    result("K1BBB", 90, "MA", "MULTI-SINGLE HIGH", ops="W1RRR")])
+        self.history.rank_people()
+        forecast = self.history.forecast("NA1", "W1QQQ", EMPTY)
+        tiers = {c["call"]: {r["tier"] for r in c["history"]} for c in forecast["field"]}
+        self.assertEqual(tiers, {"W1QQQ": {"MS_LP"}, "W1RRR": {"MS"}})
 
     def test_reported_section_locates_a_call_in_other_contests(self):
         self.add("arrl-cw", 2025, [result("W4QQQ", 100, "GA")])
@@ -91,6 +101,30 @@ class HistoryTests(unittest.TestCase):
         with patch("services.wrtc2030.history.fetch_event_source") as again:
             self.assertEqual(self.history.build(threading.Event(), now), 0)
             again.assert_not_called()
+
+    def test_failed_download_of_an_older_edition_is_retried(self):
+        now = datetime.now(timezone.utc)
+        for error, retried in ((OSError("Down"), True), (IncompleteRead(b""), True),
+                               (HTTPError("", 503, "", {}, None), True),
+                               (HTTPError("", 404, "", {}, None), False), (ValueError("Unreadable"), False)):
+            with self.subTest(error=error), patch("services.wrtc2030.history.fetch_event_source", side_effect=error), \
+                    self.assertLogs(level="ERROR"):
+                self.history._db.execute("DELETE FROM editions")
+                self.history.build(threading.Event(), now)
+                self.assertFalse(self.history.missing(now))
+                due = self.history.missing(now + timedelta(days=2))
+                self.assertEqual(any(year < now.year - 1 for _, year in due), retried)
+
+    def test_stopping_a_build_still_ranks_what_it_loaded(self):
+        stop = threading.Event()
+
+        def fetch(event, source):
+            stop.set()
+            return [{**result("DL1QQQ", 100), "event_id": event["id"], "source": source}], "", ""
+        with patch("services.wrtc2030.history.fetch_event_source", side_effect=fetch), \
+                patch.object(self.history, "rank_people") as rank:
+            self.assertEqual(self.history.build(stop), 1)
+            rank.assert_called_once()
 
     def test_outlook_lists_winning_scores_by_category(self):
         self.add("cqww-cw", 2025, [result("W2AAA", 100, "NY"), result("W2BBB", 40, "NY", "SO LP"),

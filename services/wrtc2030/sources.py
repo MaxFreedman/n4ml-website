@@ -134,7 +134,7 @@ def tsv_scores(body, year, key):
             row = dict(zip(header, fields))
             if row["year"] != year or row["cabrillo_id"] != expected:
                 raise ValueError("Wrong ARRL edition")
-            cat = row["cat"].replace("SOU", "SO(A)").replace("MSHP", "MS HP").replace("MSLP", "MS LP")
+            cat = row["cat"].replace("SOU", "SO(A) ").replace("MSHP", "MS HP").replace("MSLP", "MS LP")
             yield score(row["call"], cat.replace("SOLP", "SO LP"), row["score"], row["qso"],
                         row["mult"], row["ops"], row["section"])
     else:

@@ -35,8 +35,11 @@ class ReceiverTests(unittest.TestCase):
         stderr = io.StringIO()
         with tempfile.TemporaryDirectory() as root:
             (Path(root) / "incoming").mkdir()
+            site = Path(root) / "nginx"
+            site.write_text("server {\n    server_name n4ml.example; # managed by Certbot\n}\n")
             with (
                 patch.object(receiver, "ROOT", Path(root)),
+                patch.object(receiver, "NGINX_SITE", site),
                 patch.object(receiver, "MAX_UPLOAD", len(upload)),
                 patch.dict(os.environ, SSH_ORIGINAL_COMMAND=f"deploy {commit} {checksum}"),
                 patch.object(sys, "stdin", SimpleNamespace(buffer=io.BytesIO(upload))),
@@ -51,3 +54,4 @@ class ReceiverTests(unittest.TestCase):
 
         self.assertIn("No previous release to roll back to", stderr.getvalue())
         self.assertEqual(run.call_count, 2)
+        self.assertEqual(run.call_args.args[0][1:], ["http://127.0.0.1", commit, "n4ml.example"])

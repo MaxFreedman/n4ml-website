@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { advise, confidence, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength, strengthNeeded } from "../components/wrtc2030/advisor.ts";
+import { advise, applyEdits, confidence, editEntry, expectedShare, fluxAt, forecastTop, phi, soloOptions, strength, strengthNeeded } from "../components/wrtc2030/advisor.ts";
 import { simulatePlan } from "../components/wrtc2030/simEngine.ts";
 
 const model = JSON.parse(readFileSync(new URL("../services/wrtc2030/data/model.json", import.meta.url)));
@@ -16,7 +16,7 @@ const outlook = (low, unassisted, solar = flat) => ({
   qa: "NA1", model, solar,
   tops: { "NA1/W2": Object.fromEntries(families.map((f) => [f, Object.fromEntries([2024, 2025, 2026].map((y) => [y, edition(1e6, low, unassisted)]))])) },
 });
-const benchmarks = { maxima: {}, values: { "NA1/W2": Object.fromEntries(families.map((f) => [f, 1000])) } };
+const benchmarks = { values: { "NA1/W2": Object.fromEntries(families.map((f) => [f, 1000])) } };
 const input = (over = {}, settings = {}) => ({
   me: undefined, call: "ME", events, finished: new Set(), outlook: outlook(5e5), benchmarks,
   limits: { best: 10, multi: 3, away: 3, dxcc: 2 }, ...over,
@@ -68,7 +68,29 @@ test("strength follows results, and is modest without them", () => {
   assert.ok(of(result(0.4, 8, "SO_LP")).overall > of(result(0.4, 8)).overall);
   const both = of([...result(0.6, 6), ...result(0.2, 6, "SO_HP", "cqww-ssb")]);
   assert.ok(both.cw > 1 && both.ssb < 1);
+  const team = (raw) => of([], [{ event_id: "2026-9adx", raw, solo_best: 1, multi: true }]).overall;
+  assert.ok(Math.abs(team(3) / team(1.5) - 2 ** model.strength.coef[0][4]) < 1e-9);
   assert.equal(of([], [{ event_id: "2026-9adx", raw: 1, solo_best: 2, low: true, multi: false }]).results, 1);
+});
+
+test("hand edits change only what was edited, and the rest follows a new forecast", () => {
+  const before = advise(input({ outlook: outlook(8e5) })), after = advise(input({ outlook: outlook(5e4) }));
+  const id = events[0].id, home = "NA1/W2";
+  const edit = (...patches) => patches.reduce((hand, patch) =>
+    editEntry(before.advice, home, id, applyEdits(before.plan, before.advice, { [id]: hand })[id], hand, patch), undefined);
+  const later = (hand) => applyEdits(after.plan, after.advice, { [id]: hand })[id];
+  assert.notEqual(before.plan[id].category, after.plan[id].category);
+  assert.deepEqual(later(edit({ on: false }, { on: true })), { ...after.plan[id], on: true });
+
+  const forecast = after.advice[0].options.find((o) => o.category === "SOA_HP");
+  const chosen = later(edit({ percent: 40 }, { category: "SOA_HP" }));
+  assert.deepEqual([chosen.category, chosen.percent, chosen.edge], ["SOA_HP", forecast.percent, forecast.edge]);
+
+  const typed = later(edit({ percent: 40 }));
+  assert.deepEqual([typed.category, typed.percent, typed.edge], [before.plan[id].category, 40, undefined]);
+  const away = later(edit({ area: "EU3/" }));
+  assert.deepEqual([away.area, away.percent, away.edge], ["EU3/", before.plan[id].percent, undefined]);
+  assert.deepEqual(later(edit({ area: "EU3/" }, { area: home })), after.plan[id]);
 });
 
 test("doubt about strength pulls lopsided odds back", () => {
